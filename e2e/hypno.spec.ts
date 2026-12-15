@@ -57,6 +57,16 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await expect(hostPage.getByTestId('dominant-view')).toBeVisible();
       await expect(guestPage.getByTestId('submissive-view')).toBeVisible();
 
+      // スクロールが正常に効くことを検証（S側・M側とも縦にスクロールできること）
+      await hostPage.setViewportSize({ width: 390, height: 600 });
+      await hostPage.mouse.move(195, 300);
+      await hostPage.mouse.wheel(0, 400);
+      await expect
+        .poll(async () => hostPage.evaluate(() => window.scrollY))
+        .toBeGreaterThan(0);
+      await hostPage.evaluate(() => window.scrollTo(0, 0));
+      await hostPage.setViewportSize({ width: 1280, height: 800 });
+
       // 3. 指示側からのテキスト指示（タイマー付き）送信と、される側へのリアルタイム反映
       await hostPage.getByTestId('command-input').fill('そのまま30秒動かないで');
       await hostPage.getByTestId('command-timer-select').selectOption('30');

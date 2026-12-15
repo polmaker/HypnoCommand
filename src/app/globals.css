@@ -21,13 +21,18 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-html,
+html {
+  background: #080a12;
+  color: var(--foreground);
+  overflow-x: clip;
+}
+
 body {
   background: radial-gradient(circle at 50% 25%, #160c28 0%, #080a12 72%, #080a12 100%);
   color: var(--foreground);
   min-height: 100dvh;
-  overflow-x: hidden;
-  overscroll-behavior: none;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
   user-select: none;
 }
 

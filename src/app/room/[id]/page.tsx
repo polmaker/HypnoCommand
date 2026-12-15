@@ -82,7 +82,7 @@ function RoomContent() {
   );
 
   return (
-    <main className="relative min-h-dvh w-full overflow-x-hidden">
+    <main className="relative min-h-dvh w-full overflow-x-clip">
       <HypnoBackground
         intensity={state.limitGauge}
         focusMode={state.phase === 'playing' && isFocusCommand}
