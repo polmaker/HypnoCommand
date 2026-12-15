@@ -1,14 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Eye, EyeOff, Image as ImageIcon, Volume2 } from 'lucide-react';
+import { Eye, EyeOff, Image as ImageIcon, Repeat, Volume2 } from 'lucide-react';
 import { MediaItem } from '@/types/hypno';
 
 interface MediaReceiverCardProps {
   item: MediaItem;
+  onEchoPlay?: (url: string, label: string, loop: boolean) => void;
 }
 
-export function MediaReceiverCard({ item }: MediaReceiverCardProps) {
+export function MediaReceiverCard({ item, onEchoPlay }: MediaReceiverCardProps) {
   const [revealed, setRevealed] = useState(false);
 
   const timeStr = new Date(item.createdAt).toLocaleTimeString('ja-JP', {
@@ -32,6 +33,28 @@ export function MediaReceiverCard({ item }: MediaReceiverCardProps) {
           <span className="font-mono text-purple-300/60">{timeStr}</span>
         </div>
         <audio controls src={item.url} className="w-full h-9" />
+        {onEchoPlay && (
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onEchoPlay(item.url, 'あなたの声', false)}
+              data-testid="echo-audio-btn"
+              className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#FF1E8A]/20 hover:bg-[#FF1E8A]/35 border border-[#FF1E8A]/45 text-[11px] font-bold text-pink-100 flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              相手へ送り返す (1回)
+            </button>
+            <button
+              type="button"
+              onClick={() => onEchoPlay(item.url, 'あなたの声', true)}
+              data-testid="echo-loop-btn"
+              className="flex-1 py-1.5 px-2.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/45 text-[11px] font-bold text-purple-100 flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Repeat className="w-3.5 h-3.5" />
+              相手へループ再生
+            </button>
+          </div>
+        )}
       </div>
     );
   }

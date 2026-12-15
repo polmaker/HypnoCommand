@@ -51,6 +51,52 @@ export interface AutomationState {
   autoBreak: boolean;
 }
 
+export interface MindFloodState {
+  active: boolean;
+  words: string[];
+}
+
+export interface RepeatChallenge {
+  id: string;
+  targetPhrase: string;
+  durationSec: number;
+  deadlineAt: number;
+  status: 'pending' | 'passed' | 'failed';
+}
+
+export interface HoldGateState {
+  active: boolean;
+  beggedCount: number;
+  promptText: string;
+}
+
+export interface EscalationState {
+  active: boolean;
+  stage: 1 | 2 | 3 | 4;
+  startedAt: number | null;
+}
+
+export interface SoundboardClip {
+  id: string;
+  label: string;
+  url: string;
+  storagePath?: string;
+}
+
+export interface RemoteAudioTrigger {
+  triggerId: string;
+  url: string;
+  label: string;
+  loop: boolean;
+  active: boolean;
+}
+
+export interface BellTrigger {
+  id: string;
+  variant: 'clear' | 'deep' | 'chime';
+  triggeredAt: number;
+}
+
 export type SupabaseErrorKind =
   | 'quota_exceeded'
   | 'project_paused'
@@ -156,6 +202,13 @@ export interface RoomState {
   failedCheckCount: number;
   metronome: MetronomeState;
   automation: AutomationState;
+  mindFlood: MindFloodState;
+  repeatChallenge: RepeatChallenge | null;
+  holdGate: HoldGateState;
+  escalation: EscalationState;
+  soundboard: SoundboardClip[];
+  remoteAudio: RemoteAudioTrigger | null;
+  lastBell: BellTrigger | null;
   stats: SessionStats;
   /** 演出トリガー用のタイムスタンプ/ID */
   lastFlashAt: number | null;
@@ -187,4 +240,16 @@ export type SyncEvent =
   | { type: 'RESPOND_OBEDIENCE_CHECK'; checkId: string; respondedAt: number }
   | { type: 'FAIL_OBEDIENCE_CHECK'; checkId: string; failedAt: number }
   | { type: 'SET_METRONOME'; active: boolean; bpm: number }
-  | { type: 'SET_AUTOMATION'; autoHypno: boolean; autoBreak: boolean };
+  | { type: 'SET_AUTOMATION'; autoHypno: boolean; autoBreak: boolean }
+  | { type: 'SET_MIND_FLOOD'; active: boolean; words: string[] }
+  | { type: 'SEND_REPEAT_CHALLENGE'; challenge: RepeatChallenge }
+  | { type: 'PASS_REPEAT_CHALLENGE'; challengeId: string; passedAt: number }
+  | { type: 'FAIL_REPEAT_CHALLENGE'; challengeId: string; failedAt: number }
+  | { type: 'SET_HOLD_GATE'; active: boolean; promptText: string }
+  | { type: 'BEG_HOLD_GATE'; beggedAt: number }
+  | { type: 'APPROVE_HOLD_GATE'; approvedAt: number }
+  | { type: 'SET_ESCALATION'; active: boolean; stage: 1 | 2 | 3 | 4; startedAt: number | null }
+  | { type: 'TRIGGER_BELL'; bell: BellTrigger }
+  | { type: 'ADD_SOUNDBOARD_CLIP'; clip: SoundboardClip }
+  | { type: 'REMOVE_SOUNDBOARD_CLIP'; clipId: string }
+  | { type: 'SET_REMOTE_AUDIO'; trigger: RemoteAudioTrigger | null };

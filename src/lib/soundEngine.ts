@@ -115,6 +115,85 @@ class HypnoSoundEngine {
     return this.muted;
   }
 
+  /** 催眠アンカー音（シンギングボウル／クリスタル風の倍音チャイム） */
+  playHypnoAnchor(variant: 'command' | 'trance' = 'command'): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const base = variant === 'trance' ? 396 : 432;
+    const harmonics = [
+      { freq: base, gain: 0.14, decay: 2.2 },
+      { freq: base * 1.5, freqEnd: base * 1.5, gain: 0.07, decay: 1.7 },
+      { freq: base * 2, gain: 0.035, decay: 1.2 },
+    ];
+
+    for (const h of harmonics) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(h.freq, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(h.gain, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + h.decay);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + h.decay + 0.05);
+    }
+  }
+
+  /** 鐘の音（clear: 澄んだ催眠ベル / deep: 重厚な鐘 / chime: チーンと響くおりん風） */
+  playHypnoBell(variant: 'clear' | 'deep' | 'chime' = 'clear'): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const partials =
+      variant === 'chime'
+        ? [
+            { freq: 1046.5, gain: 0.14, decay: 4.2 }, // 基音 C6
+            { freq: 1049.8, gain: 0.11, decay: 4.0 }, // 3.3Hzのうなり（おりん特有の揺らぎ）
+            { freq: 2093.0, gain: 0.05, decay: 2.2 }, // 2倍音
+            { freq: 2890.0, gain: 0.045, decay: 0.22 }, // 金属打音「チ」のアタック
+            { freq: 4320.0, gain: 0.03, decay: 0.12 },
+          ]
+        : variant === 'deep'
+        ? [
+            { freq: 196, gain: 0.16, decay: 3.4 },
+            { freq: 197.5, gain: 0.12, decay: 3.2 }, // 微妙なうなり
+            { freq: 294, gain: 0.09, decay: 2.6 },
+            { freq: 392, gain: 0.07, decay: 2.2 },
+            { freq: 588, gain: 0.04, decay: 1.5 },
+          ]
+        : [
+            { freq: 528, gain: 0.14, decay: 2.6 },
+            { freq: 528 * 2.0, gain: 0.06, decay: 1.9 },
+            { freq: 528 * 2.756, gain: 0.045, decay: 1.4 }, // 金属ベルの非整数倍音
+            { freq: 528 * 5.404, gain: 0.02, decay: 0.8 },
+          ];
+
+    for (const p of partials) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(p.gain, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + p.decay + 0.06);
+    }
+  }
+
   setOutputMode(mode: AudioOutputMode): void {
     this.outputMode = mode;
     if (this.tranceActive) {
@@ -205,7 +284,7 @@ class HypnoSoundEngine {
     triggerPulse(0.24, 70, 50, 0.09, dubVol);
   }
 
-  playMetronomeClick(accent = false): void {
+  playMetronomeClick(accent = false, bpm = 80): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || ctx.state !== 'running') return;
@@ -214,7 +293,9 @@ class HypnoSoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(accent ? 1050 : 720, now);
+    // 140 BPM 超からピッチを段階的に引き上げて緊迫感を演出
+    const pitchBoost = bpm > 140 ? Math.min(450, (bpm - 140) * 2.8) : 0;
+    osc.frequency.setValueAtTime((accent ? 1050 : 720) + pitchBoost, now);
 
     gain.gain.setValueAtTime(accent ? 0.15 : 0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);

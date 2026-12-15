@@ -16,7 +16,10 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { REACTION_PRESETS } from '@/constants/presets';
+import {
+  REACTION_PRESETS,
+  getDegradedReactionLabel,
+} from '@/constants/presets';
 import { soundEngine } from '@/lib/soundEngine';
 import { triggerSafeVibrate, useImmersiveLock } from '@/lib/useImmersiveLock';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
@@ -37,6 +40,7 @@ interface SubmissiveViewProps {
   ) => void;
   onSendMedia: (media: Omit<MediaItem, 'id' | 'createdAt'>) => void;
   onStorageError?: (err: SyncErrorInfo) => void;
+  onBegHoldGate?: () => void;
   onGiveUp: () => void;
 }
 
@@ -50,6 +54,7 @@ export function SubmissiveView({
   onSendReaction,
   onSendMedia,
   onStorageError,
+  onBegHoldGate,
   onGiveUp,
 }: SubmissiveViewProps) {
   const [note, setNote] = useState('');
@@ -153,8 +158,11 @@ export function SubmissiveView({
       if (cancelled) return;
       count += 1;
       setBeatTick(count);
-      soundEngine.playMetronomeClick(count % 4 === 1);
       const safeBpm = Math.max(40, Math.min(300, bpmRef.current));
+      soundEngine.playMetronomeClick(count % 4 === 1, safeBpm);
+      if (safeBpm >= 180 && count % 2 === 1) {
+        triggerSafeVibrate(15);
+      }
       const delay = Math.max(200, Math.round(60000 / safeBpm));
       timerId = setTimeout(scheduleNext, delay);
     };
@@ -165,6 +173,70 @@ export function SubmissiveView({
       if (timerId) clearTimeout(timerId);
     };
   }, [state.metronome.active]);
+
+  // 新規コマンド受信時の催眠アンカー音（倍音チャイム）
+  const prevCmdIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      state.currentCommand &&
+      state.currentCommand.id !== prevCmdIdRef.current
+    ) {
+      prevCmdIdRef.current = state.currentCommand.id;
+      soundEngine.playHypnoAnchor('command');
+    }
+  }, [state.currentCommand]);
+
+  // トランス発動時のアンカー音
+  const prevTranceStartRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      state.trance.active &&
+      state.trance.startedAt &&
+      state.trance.startedAt !== prevTranceStartRef.current
+    ) {
+      prevTranceStartRef.current = state.trance.startedAt;
+      soundEngine.playHypnoAnchor('trance');
+    }
+  }, [state.trance.active, state.trance.startedAt]);
+
+  // 鐘の音トリガー再生
+  const prevBellIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (state.lastBell && state.lastBell.id !== prevBellIdRef.current) {
+      prevBellIdRef.current = state.lastBell.id;
+      soundEngine.playHypnoBell(state.lastBell.variant);
+    }
+  }, [state.lastBell]);
+
+  // カスタム音声 / エコー送り返し再生
+  const remoteAudioElRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    if (!state.remoteAudio || !state.remoteAudio.active) {
+      if (remoteAudioElRef.current) {
+        remoteAudioElRef.current.pause();
+        remoteAudioElRef.current = null;
+      }
+      return;
+    }
+
+    if (remoteAudioElRef.current) {
+      remoteAudioElRef.current.pause();
+    }
+
+    const audio = new Audio(state.remoteAudio.url);
+    audio.loop = state.remoteAudio.loop;
+    audio.volume = 0.9;
+    remoteAudioElRef.current = audio;
+    if (!muted) {
+      audio.play().catch(() => {
+        // ブラウザ自動再生ポリシーでブロックされた場合でもUIインジケーターから再生可能
+      });
+    }
+
+    return () => {
+      audio.pause();
+    };
+  }, [state.remoteAudio, muted]);
 
   const toggleMute = () => {
     soundEngine.unlock();
@@ -216,12 +288,12 @@ export function SubmissiveView({
     setHoldProgress(0);
   };
 
-  const handleTapReaction = (preset: ReactionPreset) => {
+  const handleTapReaction = (preset: ReactionPreset, displayLabel: string) => {
     soundEngine.unlock();
     triggerSafeVibrate(20);
-    onSendReaction(preset.label, preset.level, preset.gaugeDelta, note);
+    onSendReaction(displayLabel, preset.level, preset.gaugeDelta, note);
     setNote('');
-    setSentFeedback(preset.label);
+    setSentFeedback(displayLabel);
     setTimeout(() => setSentFeedback(null), 1600);
   };
 
@@ -243,8 +315,18 @@ export function SubmissiveView({
       data-testid="submissive-view"
     >
       {/* 自動モード発動インジケーター */}
-      {(state.automation.autoBreak || state.automation.autoHypno) && (
+      {(state.automation.autoBreak ||
+        state.automation.autoHypno ||
+        state.escalation.active) && (
         <div className="flex flex-wrap items-center gap-2">
+          {state.escalation.active && (
+            <span
+              data-testid="escalation-stage-badge"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#9D00FF]/40 to-[#FF1E8A]/40 border border-[#FF1E8A]/70 text-[11px] font-black text-white"
+            >
+              調教コース Stage {state.escalation.stage} / 4
+            </span>
+          )}
           {state.automation.autoBreak && (
             <span
               data-testid="auto-break-badge"
@@ -362,6 +444,57 @@ export function SubmissiveView({
 
       {/* 限界ゲージ */}
       <LimitGauge value={state.limitGauge} compact />
+
+      {/* リモート音声（カスタム音声／エコー送り返し）再生中インジケーター */}
+      {state.remoteAudio?.active && (
+        <div
+          data-testid="remote-audio-indicator"
+          className="glass-panel rounded-xl px-4 py-2.5 flex items-center justify-between border border-[#FF1E8A]/50"
+        >
+          <span className="text-xs font-bold text-pink-100 flex items-center gap-2">
+            <Volume2 className="w-4 h-4 text-[#FF1E8A] animate-pulse" />
+            音声再生中: {state.remoteAudio.label}
+            {state.remoteAudio.loop ? ' (ループ)' : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.unlock();
+              remoteAudioElRef.current?.play().catch(() => {});
+            }}
+            className="text-[11px] px-2.5 py-1 rounded bg-[#FF1E8A]/25 text-pink-100 font-bold cursor-pointer"
+          >
+            再生
+          </button>
+        </div>
+      )}
+
+      {/* おあずけ承認ゲート */}
+      {state.holdGate.active && (
+        <div
+          data-testid="hold-gate-panel"
+          className="glass-panel rounded-2xl border-2 border-[#FF1E8A] p-4 text-center space-y-3 shadow-[0_0_24px_rgba(255,30,138,0.4)]"
+        >
+          <p className="text-xs font-black tracking-widest uppercase text-[#FF4DA6]">
+            HOLD GATE — おあずけ中
+          </p>
+          <p className="text-sm font-bold text-white">
+            {state.holdGate.promptText}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.unlock();
+              triggerSafeVibrate(25);
+              onBegHoldGate?.();
+            }}
+            data-testid="beg-hold-gate-btn"
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-[#FF1E8A] to-[#9D00FF] hover:brightness-110 active:scale-[0.98] text-white font-black text-sm cursor-pointer"
+          >
+            おねだりする（{state.holdGate.beggedCount}回目）
+          </button>
+        </div>
+      )}
 
       {/* メトロノーム同期インジケーター */}
       {state.metronome.active && (
@@ -487,6 +620,11 @@ export function SubmissiveView({
 
         <div className="grid grid-cols-2 gap-2">
           {REACTION_PRESETS.map((preset) => {
+            const displayLabel = getDegradedReactionLabel(
+              preset,
+              state.limitGauge,
+              state.activePack
+            );
             const toneClass =
               preset.level === 'limit'
                 ? 'border-rose-500/45 bg-rose-500/15 hover:bg-rose-500/30 text-rose-100'
@@ -499,11 +637,11 @@ export function SubmissiveView({
                 key={preset.id}
                 type="button"
                 disabled={isReactionLocked}
-                onClick={() => handleTapReaction(preset)}
+                onClick={() => handleTapReaction(preset, displayLabel)}
                 data-testid={`reaction-btn-${preset.id}`}
                 className={`rounded-xl border px-3 py-3 text-xs sm:text-sm font-bold transition active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${toneClass}`}
               >
-                {preset.label}
+                {displayLabel}
               </button>
             );
           })}

@@ -15,9 +15,11 @@ import {
   PeerInfo,
   PresetPackId,
   ReactionItem,
+  RemoteAudioTrigger,
   Role,
   RoomState,
   RouletteItem,
+  SoundboardClip,
   SyncErrorInfo,
   SyncEvent,
 } from '@/types/hypno';
@@ -618,6 +620,138 @@ export function useRoomSync(
     [sendPacket]
   );
 
+  const setMindFlood = useCallback(
+    (
+      active: boolean,
+      words: string[] = [
+        '逆らえない',
+        '考えるな',
+        'もっと深く',
+        'ごしゅじんさま',
+        '頭が空っぽに',
+        'ただ従え',
+      ]
+    ) => {
+      sendPacket({ type: 'SET_MIND_FLOOD', active, words });
+    },
+    [sendPacket]
+  );
+
+  const sendRepeatChallenge = useCallback(
+    (targetPhrase = 'わたしはペットです', durationSec = 20) => {
+      const now = Date.now();
+      sendPacket({
+        type: 'SEND_REPEAT_CHALLENGE',
+        challenge: {
+          id: generateId('repeat'),
+          targetPhrase,
+          durationSec,
+          deadlineAt: now + durationSec * 1000,
+          status: 'pending',
+        },
+      });
+    },
+    [sendPacket]
+  );
+
+  const passRepeatChallenge = useCallback(
+    (challengeId: string) => {
+      sendPacket({
+        type: 'PASS_REPEAT_CHALLENGE',
+        challengeId,
+        passedAt: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
+  const failRepeatChallenge = useCallback(
+    (challengeId: string) => {
+      sendPacket({
+        type: 'FAIL_REPEAT_CHALLENGE',
+        challengeId,
+        failedAt: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
+  const startHoldGate = useCallback(
+    (promptText = 'ご主人様が「よし」と言うまでおあずけです') => {
+      sendPacket({ type: 'SET_HOLD_GATE', active: true, promptText });
+    },
+    [sendPacket]
+  );
+
+  const begHoldGate = useCallback(() => {
+    sendPacket({ type: 'BEG_HOLD_GATE', beggedAt: Date.now() });
+  }, [sendPacket]);
+
+  const approveHoldGate = useCallback(() => {
+    sendPacket({ type: 'APPROVE_HOLD_GATE', approvedAt: Date.now() });
+  }, [sendPacket]);
+
+  const setEscalation = useCallback(
+    (active: boolean, stage: 1 | 2 | 3 | 4 = 1) => {
+      sendPacket({
+        type: 'SET_ESCALATION',
+        active,
+        stage,
+        startedAt: active ? Date.now() : null,
+      });
+    },
+    [sendPacket]
+  );
+
+  const triggerBell = useCallback(
+    (variant: 'clear' | 'deep' | 'chime' = 'clear') => {
+      sendPacket({
+        type: 'TRIGGER_BELL',
+        bell: {
+          id: generateId('bell'),
+          variant,
+          triggeredAt: Date.now(),
+        },
+      });
+    },
+    [sendPacket]
+  );
+
+  const addSoundboardClip = useCallback(
+    (clip: Omit<SoundboardClip, 'id'>) => {
+      sendPacket({
+        type: 'ADD_SOUNDBOARD_CLIP',
+        clip: { ...clip, id: generateId('clip') },
+      });
+    },
+    [sendPacket]
+  );
+
+  const removeSoundboardClip = useCallback(
+    (clipId: string) => {
+      sendPacket({ type: 'REMOVE_SOUNDBOARD_CLIP', clipId });
+    },
+    [sendPacket]
+  );
+
+  const playRemoteAudio = useCallback(
+    (url: string, label: string, loop = false) => {
+      const trigger: RemoteAudioTrigger = {
+        triggerId: generateId('raudio'),
+        url,
+        label,
+        loop,
+        active: true,
+      };
+      sendPacket({ type: 'SET_REMOTE_AUDIO', trigger });
+    },
+    [sendPacket]
+  );
+
+  const stopRemoteAudio = useCallback(() => {
+    sendPacket({ type: 'SET_REMOTE_AUDIO', trigger: null });
+  }, [sendPacket]);
+
   const myRole: Role | null =
     state.roles.S === peerId ? 'S' : state.roles.M === peerId ? 'M' : null;
 
@@ -651,5 +785,18 @@ export function useRoomSync(
     failObedienceCheck,
     setMetronome,
     setAutomation,
+    setMindFlood,
+    sendRepeatChallenge,
+    passRepeatChallenge,
+    failRepeatChallenge,
+    startHoldGate,
+    begHoldGate,
+    approveHoldGate,
+    setEscalation,
+    triggerBell,
+    addSoundboardClip,
+    removeSoundboardClip,
+    playRemoteAudio,
+    stopRemoteAudio,
   };
 }

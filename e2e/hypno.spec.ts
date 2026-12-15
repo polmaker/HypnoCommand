@@ -187,12 +187,61 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
         { timeout: 8000 }
       );
 
-      // 5. される側からのクイック・リアクション送信と、指示側タイムラインへの反映
+      // 5. される側からのクイック・リアクション送信（ペット・羞恥パック時の言語崩壊文言）＋ Mind Flood
+      await hostPage.getByTestId('toggle-mind-flood-btn').click();
+      await expect(guestPage.getByTestId('mind-flood-overlay')).toBeVisible();
+      await hostPage.getByTestId('toggle-mind-flood-btn').click();
+      await expect(guestPage.getByTestId('mind-flood-overlay')).toBeHidden();
+
+      // 5-b. Phase B: 思考上書き・強制復唱チャレンジ（誤入力エラー→正解通過＆時間切れ失敗）
+      await hostPage.getByTestId('repeat-phrase-input').fill('わたしはペットです');
+      await hostPage.getByTestId('send-repeat-btn').click();
+      await expect(guestPage.getByTestId('repeat-challenge-modal')).toBeVisible();
+      await guestPage.getByTestId('repeat-input').fill('ちがう言葉');
+      await guestPage.getByTestId('repeat-submit-btn').click();
+      await expect(guestPage.getByTestId('repeat-error-msg')).toBeVisible();
+      await guestPage.getByTestId('repeat-input').fill('わたしはペットです');
+      await guestPage.getByTestId('repeat-submit-btn').click();
+      await expect(guestPage.getByTestId('repeat-challenge-modal')).toBeHidden();
+      await expect(hostPage.getByTestId('repeat-status-badge')).toHaveText('復唱完了');
+
+      await hostPage.getByTestId('repeat-duration-select').selectOption('2');
+      await hostPage.getByTestId('send-repeat-btn').click();
+      await expect(hostPage.getByTestId('repeat-status-badge')).toHaveText(
+        '復唱失敗',
+        { timeout: 6000 }
+      );
+
+      // 5-c. Phase C: おあずけ承認ゲート & 4段階自動調教エスカレーション
+      await hostPage.getByTestId('start-hold-gate-btn').click();
+      await expect(guestPage.getByTestId('hold-gate-panel')).toBeVisible();
+      await guestPage.getByTestId('beg-hold-gate-btn').click();
+      await guestPage.getByTestId('beg-hold-gate-btn').click();
+      await expect(guestPage.getByTestId('beg-hold-gate-btn')).toContainText('2回目');
+      await hostPage.getByTestId('approve-hold-gate-btn').click();
+      await expect(guestPage.getByTestId('hold-gate-panel')).toBeHidden();
+
+      await hostPage.getByTestId('toggle-escalation-btn').click();
+      await expect(guestPage.getByTestId('escalation-stage-badge')).toContainText(
+        'Stage 1 / 4'
+      );
+      await hostPage.getByTestId('end-trance-btn').click();
+      await hostPage.getByTestId('next-escalation-stage-btn').click();
+      await expect(guestPage.getByTestId('escalation-stage-badge')).toContainText(
+        'Stage 2 / 4'
+      );
+      await expect(guestPage.getByTestId('submissive-metronome-bar')).toBeVisible();
+      await hostPage.getByTestId('toggle-escalation-btn').click();
+      await expect(guestPage.getByTestId('escalation-stage-badge')).toBeHidden();
+
       await guestPage.getByTestId('reaction-note-input').fill('ドキドキしてる…');
+      await expect(guestPage.getByTestId('reaction-btn-react-shaken-1')).toContainText(
+        'からだ、あつい…'
+      );
       await guestPage.getByTestId('reaction-btn-react-shaken-1').click();
 
       await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
-        'ちょっとヤバいかも…'
+        'からだ、あつい…'
       );
       await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
         'ドキドキしてる…'
@@ -208,6 +257,31 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await expect(guestPage.getByTestId('audio-preview-box')).toBeVisible();
       await guestPage.getByTestId('send-audio-btn').click();
       await expect(hostPage.getByTestId('received-audio-card')).toBeVisible();
+
+      // 6-a2. C案: M側送信ボイスのエコー送り返し（ループ再生＆停止）＋ 鐘の音 ＋ A案: サウンドボード
+      await hostPage.getByTestId('echo-loop-btn').click();
+      await expect(guestPage.getByTestId('remote-audio-indicator')).toContainText('(ループ)');
+      await hostPage.getByTestId('stop-remote-audio-btn').click();
+      await expect(guestPage.getByTestId('remote-audio-indicator')).toBeHidden();
+
+      await hostPage.getByTestId('trigger-bell-chime-btn').click();
+      await hostPage.getByTestId('trigger-bell-clear-btn').click();
+      await hostPage.getByTestId('trigger-bell-deep-btn').click();
+
+      // 最小有効WAVダミーをサウンドボードへ登録してM側で再生
+      const dummyWav = Buffer.from(
+        'UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=',
+        'base64'
+      );
+      await hostPage.getByTestId('soundboard-file-input').setInputFiles({
+        name: 'sigh.wav',
+        mimeType: 'audio/wav',
+        buffer: dummyWav,
+      });
+      await expect(hostPage.getByTestId('play-clip-甘い吐息')).toBeVisible();
+      await hostPage.getByTestId('play-clip-甘い吐息').click();
+      await expect(guestPage.getByTestId('remote-audio-indicator')).toContainText('甘い吐息');
+      await hostPage.getByTestId('stop-remote-audio-btn').click();
 
       // 6-b: 写真送信（ダミーPNGをセット→プレビュー確認→送信）
       await guestPage.getByTestId('photo-file-input').setInputFiles({

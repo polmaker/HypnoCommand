@@ -4,28 +4,38 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
+  Bell,
   Clock,
   Crown,
   Eye,
   Flame,
   History,
+  Keyboard,
   Lock,
   LogOut,
   MessageSquareHeart,
+  Music,
+  Play,
   Radio,
+  Repeat,
   Send,
   ShieldAlert,
   Skull,
   Sparkles,
+  Square,
+  Trash2,
+  Upload,
   Zap,
 } from 'lucide-react';
 import { TIMER_OPTIONS } from '@/constants/presets';
+import { uploadTempMedia } from '@/lib/media';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaReceiverCard } from '@/components/room/MediaReceiverCard';
-import { PresetPackId, RoomState, RouletteItem } from '@/types/hypno';
+import { PresetPackId, RoomState, RouletteItem, SoundboardClip } from '@/types/hypno';
 
 interface DominantViewProps {
+  roomId: string;
   state: RoomState;
   onSendCommand: (text: string, durationSec?: number) => void;
   onSpinRoulette: () => void;
@@ -43,6 +53,16 @@ interface DominantViewProps {
   ) => void;
   onSetMetronome: (active: boolean, bpm: number) => void;
   onSetAutomation: (autoHypno: boolean, autoBreak: boolean) => void;
+  onSetMindFlood: (active: boolean) => void;
+  onSendRepeatChallenge: (targetPhrase: string, durationSec: number) => void;
+  onStartHoldGate: (promptText?: string) => void;
+  onApproveHoldGate: () => void;
+  onSetEscalation: (active: boolean, stage: 1 | 2 | 3 | 4) => void;
+  onTriggerBell: (variant: 'clear' | 'deep' | 'chime') => void;
+  onAddSoundboardClip: (clip: Omit<SoundboardClip, 'id'>) => void;
+  onRemoveSoundboardClip: (clipId: string) => void;
+  onPlayRemoteAudio: (url: string, label: string, loop: boolean) => void;
+  onStopRemoteAudio: () => void;
   onCloseRoom: () => void;
 }
 
@@ -62,6 +82,7 @@ function useRemainingSeconds(expiresAt?: number): number | null {
 }
 
 export function DominantView({
+  roomId,
   state,
   onSendCommand,
   onSpinRoulette,
@@ -75,6 +96,16 @@ export function DominantView({
   onSendObedienceCheck,
   onSetMetronome,
   onSetAutomation,
+  onSetMindFlood,
+  onSendRepeatChallenge,
+  onStartHoldGate,
+  onApproveHoldGate,
+  onSetEscalation,
+  onTriggerBell,
+  onAddSoundboardClip,
+  onRemoveSoundboardClip,
+  onPlayRemoteAudio,
+  onStopRemoteAudio,
   onCloseRoom,
 }: DominantViewProps) {
   const [commandText, setCommandText] = useState('');
@@ -83,6 +114,10 @@ export function DominantView({
   const [checkPrompt, setCheckPrompt] = useState('今すぐ忠誠を示せ');
   const [checkLabel, setCheckLabel] = useState('はい、ご主人様');
   const [checkDuration, setCheckDuration] = useState(5);
+  const [repeatPhrase, setRepeatPhrase] = useState('わたしはペットです');
+  const [repeatDuration, setRepeatDuration] = useState(20);
+  const [clipLabel, setClipLabel] = useState('甘い吐息');
+  const [uploadingClip, setUploadingClip] = useState(false);
   const remainingSec = useRemainingSeconds(state.currentCommand?.expiresAt);
   const giveUpLockRem = useRemainingSeconds(state.locks.giveUpLockedUntil ?? undefined);
   const reactionLockRem = useRemainingSeconds(state.locks.reactionLockedUntil ?? undefined);
@@ -195,11 +230,65 @@ export function DominantView({
     onSetMetronome,
   ]);
 
+  // 4段階自動調教エスカレーション進行 & Stage切替時の演出連動
+  const applyEscalationStage = (stage: 1 | 2 | 3 | 4) => {
+    if (stage === 1) {
+      onTriggerTrance('[[深く息を吐いて]]{{pause:1200}}肩の力を抜きなさい', 12);
+    } else if (stage === 2) {
+      onSetAutomation(true, false);
+      onSetMetronome(true, 100);
+    } else if (stage === 3) {
+      onSetMindFlood(true);
+      onLoadPack('pet_shame');
+      onSendRepeatChallenge('わたしはペットです', 20);
+    } else if (stage === 4) {
+      onSetAutomation(true, true);
+      onSetMetronome(true, 240);
+    }
+  };
+
+  useEffect(() => {
+    if (!state.escalation.active) return;
+    const id = setInterval(() => {
+      const curStage = stateRef.current.escalation.stage;
+      if (curStage < 4) {
+        const nextStage = (curStage + 1) as 1 | 2 | 3 | 4;
+        onSetEscalation(true, nextStage);
+        applyEscalationStage(nextStage);
+      }
+    }, 45000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.escalation.active]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!commandText.trim()) return;
     onSendCommand(commandText.trim(), timerSec);
     setCommandText('');
+  };
+
+  const handleSoundboardFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || uploadingClip) return;
+    setUploadingClip(true);
+    try {
+      const res = await uploadTempMedia(
+        roomId,
+        file,
+        'audio',
+        file.type || 'audio/mpeg'
+      );
+      onAddSoundboardClip({
+        label: clipLabel.trim() || file.name.replace(/\.[^.]+$/, ''),
+        url: res.url,
+        storagePath: res.storagePath,
+      });
+      setClipLabel('');
+    } finally {
+      setUploadingClip(false);
+      e.target.value = '';
+    }
   };
 
   return (
@@ -480,8 +569,8 @@ export function DominantView({
           </div>
         </div>
 
-        {/* 自動モード（自動催眠 / 自動強制追い込み OVERLOAD） */}
-        <div className="border-t border-white/10 pt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {/* 自動モード（自動催眠 / 自動強制追い込み OVERLOAD / Mind Flood） */}
+        <div className="border-t border-white/10 pt-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <button
             type="button"
             onClick={() =>
@@ -533,6 +622,286 @@ export function DominantView({
               {state.automation.autoBreak ? 'ON' : 'OFF'}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => onSetMindFlood(!state.mindFlood.active)}
+            data-testid="toggle-mind-flood-btn"
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+              state.mindFlood.active
+                ? 'border-cyan-400 bg-cyan-500/25 text-white shadow-[0_0_16px_rgba(34,211,238,0.4)]'
+                : 'border-cyan-400/35 bg-black/45 text-cyan-100 hover:border-cyan-400'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-cyan-300" />
+              思考埋め尽くし (Mind Flood)
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/40">
+              {state.mindFlood.active ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        </div>
+
+        {/* 思考上書き・強制復唱チャレンジ送信 */}
+        <div className="border-t border-white/10 pt-2.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-purple-200 shrink-0">
+            <Keyboard className="w-4 h-4 text-[#9D00FF]" />
+            強制復唱:
+            {state.repeatChallenge && (
+              <span
+                data-testid="repeat-status-badge"
+                className={`text-[10px] px-2 py-0.5 rounded-full ${
+                  state.repeatChallenge.status === 'pending'
+                    ? 'bg-amber-500/20 text-amber-200'
+                    : state.repeatChallenge.status === 'passed'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-rose-500/20 text-rose-300'
+                }`}
+              >
+                {state.repeatChallenge.status === 'pending'
+                  ? '入力中…'
+                  : state.repeatChallenge.status === 'passed'
+                    ? '復唱完了'
+                    : '復唱失敗'}
+              </span>
+            )}
+          </div>
+          <input
+            type="text"
+            value={repeatPhrase}
+            onChange={(e) => setRepeatPhrase(e.target.value)}
+            placeholder="復唱させるフレーズ"
+            data-testid="repeat-phrase-input"
+            className="flex-1 rounded-lg bg-black/60 border border-purple-400/30 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#FF1E8A]"
+          />
+          <div className="flex items-center gap-2">
+            <select
+              value={repeatDuration}
+              onChange={(e) => setRepeatDuration(Number(e.target.value))}
+              data-testid="repeat-duration-select"
+              className="rounded-lg bg-black/60 border border-purple-400/30 px-2.5 py-1.5 text-xs text-white"
+            >
+              <option value={2}>2秒</option>
+              <option value={15}>15秒</option>
+              <option value={20}>20秒</option>
+              <option value={30}>30秒</option>
+            </select>
+            <button
+              type="button"
+              disabled={state.repeatChallenge?.status === 'pending'}
+              onClick={() =>
+                onSendRepeatChallenge(
+                  repeatPhrase.trim() || 'わたしはペットです',
+                  repeatDuration
+                )
+              }
+              data-testid="send-repeat-btn"
+              className="px-4 py-1.5 rounded-lg bg-[#9D00FF] hover:brightness-110 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+            >
+              復唱させる
+            </button>
+          </div>
+        </div>
+
+        {/* おあずけ承認ゲート & 4段階自動調教エスカレーション */}
+        <div className="border-t border-white/10 pt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* おあずけ承認ゲート */}
+          <div className="rounded-xl bg-black/45 border border-pink-400/30 p-3 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-pink-200">おあずけ承認ゲート</p>
+              <p className="text-[11px] text-purple-300/75">
+                {state.holdGate.active
+                  ? `おねだり待ち (回数: ${state.holdGate.beggedCount}回)`
+                  : '許可するまで次へ進めなくします'}
+              </p>
+            </div>
+            {state.holdGate.active ? (
+              <button
+                type="button"
+                onClick={onApproveHoldGate}
+                data-testid="approve-hold-gate-btn"
+                className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black shrink-0 cursor-pointer"
+              >
+                よし、許可する
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartHoldGate()}
+                data-testid="start-hold-gate-btn"
+                className="px-3.5 py-2 rounded-lg bg-[#FF1E8A]/25 hover:bg-[#FF1E8A]/40 border border-[#FF1E8A]/60 text-pink-100 text-xs font-bold shrink-0 cursor-pointer"
+              >
+                おあずけ発動
+              </button>
+            )}
+          </div>
+
+          {/* 4段階自動調教エスカレーション */}
+          <div className="rounded-xl bg-black/45 border border-purple-400/35 p-3 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-purple-200">
+                4段階自動調教コース
+              </p>
+              <p className="text-[11px] text-pink-300/80 font-mono">
+                {state.escalation.active
+                  ? `進行中: Stage ${state.escalation.stage} / 4`
+                  : '導入→深化→崩壊→OVERLOAD'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {state.escalation.active && state.escalation.stage < 4 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = (state.escalation.stage + 1) as 1 | 2 | 3 | 4;
+                    onSetEscalation(true, next);
+                    applyEscalationStage(next);
+                  }}
+                  data-testid="next-escalation-stage-btn"
+                  className="px-2.5 py-2 rounded-lg bg-purple-600/40 hover:bg-purple-600/60 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  次Stage
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (state.escalation.active) {
+                    onSetEscalation(false, 1);
+                    onSetAutomation(false, false);
+                    onSetMindFlood(false);
+                    onSetMetronome(false, 80);
+                  } else {
+                    onSetEscalation(true, 1);
+                    applyEscalationStage(1);
+                  }
+                }}
+                data-testid="toggle-escalation-btn"
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                  state.escalation.active
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    : 'bg-gradient-to-r from-[#9D00FF] to-[#FF1E8A] text-white'
+                }`}
+              >
+                {state.escalation.active ? 'コース停止' : 'コース開始'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 鐘の音 & カスタム音声サウンドボード */}
+        <div className="border-t border-white/10 pt-2.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onTriggerBell('chime')}
+                data-testid="trigger-bell-chime-btn"
+                className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-xs font-bold text-amber-100 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                チーン (おりん)
+              </button>
+              <button
+                type="button"
+                onClick={() => onTriggerBell('clear')}
+                data-testid="trigger-bell-clear-btn"
+                className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/45 text-xs font-bold text-cyan-100 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                催眠ベル (528Hz)
+              </button>
+              <button
+                type="button"
+                onClick={() => onTriggerBell('deep')}
+                data-testid="trigger-bell-deep-btn"
+                className="px-3 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 border border-purple-400/45 text-xs font-bold text-purple-100 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                重厚な鐘 (196Hz)
+              </button>
+            </div>
+
+            {state.remoteAudio?.active && (
+              <button
+                type="button"
+                onClick={onStopRemoteAudio}
+                data-testid="stop-remote-audio-btn"
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Square className="w-3 h-3 fill-current" />
+                相手側の音声停止 ({state.remoteAudio.label})
+              </button>
+            )}
+          </div>
+
+          {/* カスタム音声サウンドボード */}
+          <div className="rounded-xl bg-black/45 border border-purple-400/25 p-3 space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span className="text-xs font-bold text-pink-200 flex items-center gap-1.5 shrink-0">
+                <Music className="w-3.5 h-3.5 text-[#FF1E8A]" />
+                カスタム音声サウンドボード:
+              </span>
+              <input
+                type="text"
+                value={clipLabel}
+                onChange={(e) => setClipLabel(e.target.value)}
+                placeholder="音声ラベル（例：甘い吐息）"
+                data-testid="soundboard-label-input"
+                className="flex-1 rounded-lg bg-black/60 border border-purple-400/30 px-2.5 py-1.5 text-xs text-white"
+              />
+              <label className="px-3 py-1.5 rounded-lg bg-[#FF1E8A]/20 hover:bg-[#FF1E8A]/35 border border-[#FF1E8A]/50 text-xs font-bold text-pink-100 flex items-center justify-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingClip ? '登録中…' : '音声ファイル追加'}
+                <input
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleSoundboardFile}
+                  data-testid="soundboard-file-input"
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {state.soundboard.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1" data-testid="soundboard-list">
+                {state.soundboard.map((clip) => (
+                  <div
+                    key={clip.id}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-purple-950/60 border border-purple-400/35 px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="font-bold text-white">{clip.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => onPlayRemoteAudio(clip.url, clip.label, false)}
+                      data-testid={`play-clip-${clip.label}`}
+                      title="相手側で1回再生"
+                      className="p-1 rounded bg-[#FF1E8A]/30 hover:bg-[#FF1E8A]/50 text-white cursor-pointer"
+                    >
+                      <Play className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPlayRemoteAudio(clip.url, clip.label, true)}
+                      title="相手側でループ再生"
+                      className="p-1 rounded bg-purple-600/40 hover:bg-purple-600/60 text-white cursor-pointer"
+                    >
+                      <Repeat className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveSoundboardClip(clip.id)}
+                      title="削除"
+                      className="p-1 text-purple-300/70 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -627,7 +996,11 @@ export function DominantView({
               </h3>
               <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                 {state.mediaItems.map((item) => (
-                  <MediaReceiverCard key={item.id} item={item} />
+                  <MediaReceiverCard
+                    key={item.id}
+                    item={item}
+                    onEchoPlay={onPlayRemoteAudio}
+                  />
                 ))}
               </div>
             </div>

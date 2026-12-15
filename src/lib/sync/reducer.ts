@@ -46,6 +46,24 @@ export function createInitialRoomState(roomId: string): RoomState {
       autoHypno: false,
       autoBreak: false,
     },
+    mindFlood: {
+      active: false,
+      words: [],
+    },
+    repeatChallenge: null,
+    holdGate: {
+      active: false,
+      beggedCount: 0,
+      promptText: '',
+    },
+    escalation: {
+      active: false,
+      stage: 1,
+      startedAt: null,
+    },
+    soundboard: [],
+    remoteAudio: null,
+    lastBell: null,
     stats: {
       startedAt: null,
       endedAt: null,
@@ -159,6 +177,23 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
           autoHypno: false,
           autoBreak: false,
         },
+        mindFlood: {
+          active: false,
+          words: [],
+        },
+        repeatChallenge: null,
+        holdGate: {
+          active: false,
+          beggedCount: 0,
+          promptText: '',
+        },
+        escalation: {
+          active: false,
+          stage: 1,
+          startedAt: null,
+        },
+        remoteAudio: null,
+        lastBell: null,
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -319,6 +354,23 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
           autoHypno: false,
           autoBreak: false,
         },
+        mindFlood: {
+          active: false,
+          words: [],
+        },
+        repeatChallenge: null,
+        holdGate: {
+          active: false,
+          beggedCount: 0,
+          promptText: '',
+        },
+        escalation: {
+          active: false,
+          stage: 1,
+          startedAt: null,
+        },
+        remoteAudio: null,
+        lastBell: null,
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -491,6 +543,169 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
           autoHypno: event.autoHypno,
           autoBreak: event.autoBreak,
         },
+      };
+    }
+
+    case 'SET_MIND_FLOOD': {
+      return {
+        ...state,
+        mindFlood: {
+          active: event.active,
+          words: event.words,
+        },
+      };
+    }
+
+    case 'SEND_REPEAT_CHALLENGE': {
+      return {
+        ...state,
+        repeatChallenge: event.challenge,
+        lastFlashAt: Date.now(),
+      };
+    }
+
+    case 'PASS_REPEAT_CHALLENGE': {
+      if (
+        !state.repeatChallenge ||
+        state.repeatChallenge.id !== event.challengeId ||
+        state.repeatChallenge.status !== 'pending'
+      ) {
+        return state;
+      }
+      const r: ReactionItem = {
+        id: `repeat-pass-${event.challengeId}`,
+        label: `復唱完了: 「${state.repeatChallenge.targetPhrase}」`,
+        level: 'shaken',
+        createdAt: event.passedAt,
+      };
+      const nextReactions = [r, ...state.reactions];
+      return {
+        ...state,
+        repeatChallenge: { ...state.repeatChallenge, status: 'passed' },
+        reactions: nextReactions,
+        stats: {
+          ...state.stats,
+          reactionCount: nextReactions.length,
+          topReaction: computeTopReaction(nextReactions),
+        },
+      };
+    }
+
+    case 'FAIL_REPEAT_CHALLENGE': {
+      if (
+        !state.repeatChallenge ||
+        state.repeatChallenge.id !== event.challengeId ||
+        state.repeatChallenge.status !== 'pending'
+      ) {
+        return state;
+      }
+      const r: ReactionItem = {
+        id: `repeat-fail-${event.challengeId}`,
+        label: '【復唱失敗】時間切れペナルティ',
+        level: 'limit',
+        createdAt: event.failedAt,
+      };
+      const nextReactions = [r, ...state.reactions];
+      return {
+        ...state,
+        repeatChallenge: { ...state.repeatChallenge, status: 'failed' },
+        limitGauge: Math.min(98, state.limitGauge + 15),
+        reactions: nextReactions,
+        lastFlashAt: event.failedAt,
+        stats: {
+          ...state.stats,
+          reactionCount: nextReactions.length,
+          topReaction: computeTopReaction(nextReactions),
+        },
+      };
+    }
+
+    case 'SET_HOLD_GATE': {
+      return {
+        ...state,
+        holdGate: {
+          active: event.active,
+          beggedCount: 0,
+          promptText: event.promptText,
+        },
+        lastFlashAt: event.active ? Date.now() : state.lastFlashAt,
+      };
+    }
+
+    case 'BEG_HOLD_GATE': {
+      if (!state.holdGate.active) return state;
+      const nextCount = state.holdGate.beggedCount + 1;
+      const r: ReactionItem = {
+        id: `beg-${event.beggedAt}-${nextCount}`,
+        label: `おねだり (${nextCount}回目): 許してください…`,
+        level: 'limit',
+        createdAt: event.beggedAt,
+      };
+      const nextReactions = [r, ...state.reactions];
+      return {
+        ...state,
+        holdGate: {
+          ...state.holdGate,
+          beggedCount: nextCount,
+        },
+        reactions: nextReactions,
+        stats: {
+          ...state.stats,
+          reactionCount: nextReactions.length,
+          topReaction: computeTopReaction(nextReactions),
+        },
+      };
+    }
+
+    case 'APPROVE_HOLD_GATE': {
+      return {
+        ...state,
+        holdGate: {
+          active: false,
+          beggedCount: 0,
+          promptText: '',
+        },
+        lastFlashAt: event.approvedAt,
+      };
+    }
+
+    case 'SET_ESCALATION': {
+      return {
+        ...state,
+        escalation: {
+          active: event.active,
+          stage: event.stage,
+          startedAt: event.startedAt,
+        },
+      };
+    }
+
+    case 'TRIGGER_BELL': {
+      return {
+        ...state,
+        lastBell: event.bell,
+      };
+    }
+
+    case 'ADD_SOUNDBOARD_CLIP': {
+      if (state.soundboard.some((c) => c.id === event.clip.id)) return state;
+      return {
+        ...state,
+        soundboard: [...state.soundboard, event.clip],
+      };
+    }
+
+    case 'REMOVE_SOUNDBOARD_CLIP': {
+      return {
+        ...state,
+        soundboard: state.soundboard.filter((c) => c.id !== event.clipId),
+      };
+    }
+
+    case 'SET_REMOTE_AUDIO': {
+      return {
+        ...state,
+        remoteAudio: event.trigger,
       };
     }
 

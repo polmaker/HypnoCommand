@@ -234,3 +234,64 @@ export const ROULETTE_COLORS = [
   '#D90479',
   '#4C0082',
 ];
+
+const DEGRADED_LABELS: Record<
+  string,
+  { mid: string; high: string; pet: string }
+> = {
+  'react-calm-1': {
+    mid: 'あたま、ぼーっとする…',
+    high: 'あっ…むりぃ…',
+    pet: 'わんっ…！',
+  },
+  'react-calm-2': {
+    mid: 'もっと強くても…',
+    high: 'ごしゅじんさまぁ…',
+    pet: 'もっとぉ…わんっ！',
+  },
+  'react-shaken-1': {
+    mid: 'だめ、感じちゃう…',
+    high: 'からだ、あつい…',
+    pet: 'くぅん…だめぇ…',
+  },
+  'react-shaken-2': {
+    mid: '声、がまんできない…',
+    high: '声でちゃうぅ…',
+    pet: 'あぅっ…！',
+  },
+  'react-shaken-3': {
+    mid: 'なんにも考えられない…',
+    high: 'あたま、まっしろ…',
+    pet: 'まっしろ…わん…',
+  },
+  'react-limit-1': {
+    mid: 'ちょっとだけ待って…',
+    high: 'ゆるしてくだしゃい…',
+    pet: 'やすませて…くぅん',
+  },
+  'react-limit-2': {
+    mid: 'もうだめぇ…',
+    high: 'げんかい…っ',
+    pet: 'げんかい…わんっ',
+  },
+  'react-limit-3': {
+    mid: 'お願い…',
+    high: 'おねがいしますぅ…',
+    pet: 'ごしゅじんさま…っ',
+  },
+};
+
+export function getDegradedReactionLabel(
+  preset: ReactionPreset,
+  limitGauge: number,
+  activePack: PresetPackId
+): string {
+  const effective =
+    activePack === 'pet_shame' ? Math.max(limitGauge, 72) : limitGauge;
+  const entry = DEGRADED_LABELS[preset.id];
+  if (!entry) return preset.label;
+  if (effective >= 90) return entry.pet;
+  if (effective >= 70) return entry.high;
+  if (effective >= 40) return entry.mid;
+  return preset.label;
+}

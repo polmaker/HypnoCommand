@@ -6,10 +6,12 @@ import { HypnoBackground } from '@/components/hypno/HypnoBackground';
 import { FlashOverlay } from '@/components/hypno/FlashOverlay';
 import { HypnoTranceOverlay } from '@/components/hypno/HypnoTranceOverlay';
 import { SubliminalOverlay } from '@/components/hypno/SubliminalOverlay';
+import { MindFloodOverlay } from '@/components/hypno/MindFloodOverlay';
 import { WaitingLobby } from '@/components/room/WaitingLobby';
 import { DominantView } from '@/components/room/DominantView';
 import { SubmissiveView } from '@/components/room/SubmissiveView';
 import { ObedienceCheckModal } from '@/components/room/ObedienceCheckModal';
+import { RepeatChallengeModal } from '@/components/room/RepeatChallengeModal';
 import { ResultScreen } from '@/components/room/ResultScreen';
 import { SupabaseAlertBanner } from '@/components/room/SupabaseAlertBanner';
 import { useRoomSync } from '@/lib/sync/useRoomSync';
@@ -57,6 +59,19 @@ function RoomContent() {
     failObedienceCheck,
     setMetronome,
     setAutomation,
+    setMindFlood,
+    sendRepeatChallenge,
+    passRepeatChallenge,
+    failRepeatChallenge,
+    startHoldGate,
+    begHoldGate,
+    approveHoldGate,
+    setEscalation,
+    triggerBell,
+    addSoundboardClip,
+    removeSoundboardClip,
+    playRemoteAudio,
+    stopRemoteAudio,
   } = useRoomSync(roomId, {
     isHost,
     onRoomClosed: () => {
@@ -119,6 +134,7 @@ function RoomContent() {
 
       {state.phase === 'playing' && myRole === 'S' && (
         <DominantView
+          roomId={roomId}
           state={state}
           onSendCommand={sendCommand}
           onSpinRoulette={spinRoulette}
@@ -132,6 +148,16 @@ function RoomContent() {
           onSendObedienceCheck={sendObedienceCheck}
           onSetMetronome={setMetronome}
           onSetAutomation={setAutomation}
+          onSetMindFlood={setMindFlood}
+          onSendRepeatChallenge={sendRepeatChallenge}
+          onStartHoldGate={startHoldGate}
+          onApproveHoldGate={approveHoldGate}
+          onSetEscalation={setEscalation}
+          onTriggerBell={triggerBell}
+          onAddSoundboardClip={addSoundboardClip}
+          onRemoveSoundboardClip={removeSoundboardClip}
+          onPlayRemoteAudio={playRemoteAudio}
+          onStopRemoteAudio={stopRemoteAudio}
           onCloseRoom={closeRoom}
         />
       )}
@@ -142,11 +168,20 @@ function RoomContent() {
             trance={state.trance}
             reducedMotion={reducedMotion}
           />
+          <MindFloodOverlay
+            mindFlood={state.mindFlood}
+            reducedMotion={reducedMotion}
+          />
           <SubliminalOverlay burst={state.lastSubliminal} />
           <ObedienceCheckModal
             check={state.obedienceCheck}
             onRespond={respondObedienceCheck}
             onFail={failObedienceCheck}
+          />
+          <RepeatChallengeModal
+            challenge={state.repeatChallenge}
+            onPass={passRepeatChallenge}
+            onFail={failRepeatChallenge}
           />
           <SubmissiveView
             roomId={roomId}
@@ -156,6 +191,7 @@ function RoomContent() {
             onSendReaction={sendReaction}
             onSendMedia={sendMedia}
             onStorageError={reportSyncError}
+            onBegHoldGate={begHoldGate}
             onGiveUp={giveUp}
           />
         </>
