@@ -348,7 +348,14 @@ export function DominantView({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
       domStreamRef.current = stream;
       const candidates = [
         'audio/mp4',
@@ -360,9 +367,10 @@ export function DominantView({
         typeof MediaRecorder !== 'undefined'
           ? candidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
           : '';
-      const recorder = picked
-        ? new MediaRecorder(stream, { mimeType: picked })
-        : new MediaRecorder(stream);
+      const recorderOptions: MediaRecorderOptions = picked
+        ? { mimeType: picked, audioBitsPerSecond: 128000 }
+        : { audioBitsPerSecond: 128000 };
+      const recorder = new MediaRecorder(stream, recorderOptions);
       const resolvedMime = recorder.mimeType || picked || 'audio/webm';
       setDomAudioMime(resolvedMime);
       domChunksRef.current = [];
@@ -389,7 +397,7 @@ export function DominantView({
       };
 
       domRecorderRef.current = recorder;
-      recorder.start(250);
+      recorder.start();
       setDomRecording(true);
       onUpdateActivity?.({ recording: true });
 

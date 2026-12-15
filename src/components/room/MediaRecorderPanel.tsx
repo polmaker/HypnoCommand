@@ -98,13 +98,21 @@ export function MediaRecorderPanel({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
       streamRef.current = stream;
 
       const mime = pickSupportedAudioMime();
-      const recorder = mime
-        ? new MediaRecorder(stream, { mimeType: mime })
-        : new MediaRecorder(stream);
+      const recorderOptions: MediaRecorderOptions = mime
+        ? { mimeType: mime, audioBitsPerSecond: 128000 }
+        : { audioBitsPerSecond: 128000 };
+      const recorder = new MediaRecorder(stream, recorderOptions);
 
       const resolvedMime = recorder.mimeType || mime || 'audio/webm';
       setAudioMime(resolvedMime);
@@ -134,7 +142,7 @@ export function MediaRecorderPanel({
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start(250);
+      recorder.start();
       setRecording(true);
       onRecordingChange?.(true);
 
