@@ -3,15 +3,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Edit3, Plus, RotateCw, Trash2, X } from 'lucide-react';
-import { ROULETTE_COLORS } from '@/constants/presets';
-import { RouletteItem, RouletteSpinState } from '@/types/hypno';
+import { ROULETTE_COLORS, ROULETTE_PACKS } from '@/constants/presets';
+import { PresetPackId, RouletteItem, RouletteSpinState } from '@/types/hypno';
 
 interface RouletteWheelProps {
   items: RouletteItem[];
   spinState: RouletteSpinState;
   editable?: boolean;
+  activePack?: PresetPackId;
   onSpin?: () => void;
   onUpdateItems?: (items: RouletteItem[]) => void;
+  onLoadPack?: (packId: PresetPackId) => void;
 }
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
@@ -55,8 +57,10 @@ export function RouletteWheel({
   items,
   spinState,
   editable = false,
+  activePack = 'standard',
   onSpin,
   onUpdateItems,
+  onLoadPack,
 }: RouletteWheelProps) {
   const [rotation, setRotation] = useState(0);
   const lastSpinIdRef = useRef<string | null>(null);
@@ -257,6 +261,39 @@ export function RouletteWheel({
           className="w-full border-t border-white/10 pt-4 space-y-3"
           data-testid="roulette-editor-panel"
         >
+          {/* プリセットパック切替 */}
+          {onLoadPack && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-pink-200">
+                プリセットパックを切り替え
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(Object.keys(ROULETTE_PACKS) as PresetPackId[]).map((packId) => {
+                  const pack = ROULETTE_PACKS[packId];
+                  const isActive = activePack === packId;
+                  return (
+                    <button
+                      key={packId}
+                      type="button"
+                      onClick={() => onLoadPack(packId)}
+                      data-testid={`pack-btn-${packId}`}
+                      className={`rounded-lg px-2 py-2 text-xs font-bold border transition cursor-pointer ${
+                        isActive
+                          ? 'border-[#FF1E8A] bg-[#FF1E8A]/25 text-white shadow-[0_0_12px_rgba(255,30,138,0.35)]'
+                          : 'border-purple-400/25 bg-black/40 text-purple-200/80 hover:border-[#FF1E8A]/50'
+                      }`}
+                    >
+                      <span className="block text-[10px] opacity-75">
+                        {pack.badge}
+                      </span>
+                      {pack.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <form onSubmit={handleAddItem} className="space-y-2">
             <p className="text-xs font-semibold text-pink-200">
               新しいルーレット項目を追加

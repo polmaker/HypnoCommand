@@ -13,7 +13,9 @@ export function HypnoBackground({
   intensity = 20,
   focusMode = false,
 }: HypnoBackgroundProps) {
-  const glowOpacity = Math.min(0.45, 0.14 + (intensity / 100) * 0.3);
+  const glowOpacity = Math.min(0.55, 0.14 + (intensity / 100) * 0.36);
+  const vignetteStrength = intensity >= 60 ? Math.min(0.82, ((intensity - 50) / 50) * 0.75) : 0;
+  const highStress = intensity >= 75;
 
   return (
     <div
@@ -27,6 +29,30 @@ export function HypnoBackground({
           background: `radial-gradient(circle at 50% 42%, rgba(255, 30, 138, ${glowOpacity}) 0%, rgba(157, 0, 255, ${glowOpacity * 0.65}) 35%, rgba(10, 5, 16, 0.96) 76%)`,
         }}
       />
+
+      {/* 限界ゲージ上昇時の視界狭窄（紅紫ヴィネット） */}
+      {vignetteStrength > 0 && (
+        <div
+          data-testid="stress-vignette"
+          className={`absolute inset-0 transition-opacity duration-500 ${
+            highStress ? 'animate-pulse' : ''
+          }`}
+          style={{
+            boxShadow: `inset 0 0 120px 35px rgba(224, 17, 95, ${vignetteStrength})`,
+          }}
+        />
+      )}
+
+      {/* 75%以上で微細な走査線オーバーレイ */}
+      {highStress && (
+        <div
+          className="absolute inset-0 opacity-20"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255, 30, 138, 0.18) 3px)',
+          }}
+        />
+      )}
 
       {/* 催眠波紋リング */}
       <div className="absolute left-1/2 top-[42%] -translate-x-1/2 -translate-y-1/2">
@@ -54,13 +80,6 @@ export function HypnoBackground({
           viewBox="0 0 600 600"
           className="h-[520px] w-[520px] sm:h-[760px] sm:w-[760px] animate-hypno-slow"
         >
-          <defs>
-            <radialGradient id="hypnoRingGrad" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#FF1E8A" stopOpacity="0.5" />
-              <stop offset="60%" stopColor="#9D00FF" stopOpacity="0.25" />
-              <stop offset="100%" stopColor="#0A0510" stopOpacity="0" />
-            </radialGradient>
-          </defs>
           {[45, 85, 125, 165, 205, 245, 285].map((r, idx) => (
             <circle
               key={r}

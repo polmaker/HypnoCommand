@@ -4,9 +4,12 @@ import React, { Suspense, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { HypnoBackground } from '@/components/hypno/HypnoBackground';
 import { FlashOverlay } from '@/components/hypno/FlashOverlay';
+import { HypnoTranceOverlay } from '@/components/hypno/HypnoTranceOverlay';
+import { SubliminalOverlay } from '@/components/hypno/SubliminalOverlay';
 import { WaitingLobby } from '@/components/room/WaitingLobby';
 import { DominantView } from '@/components/room/DominantView';
 import { SubmissiveView } from '@/components/room/SubmissiveView';
+import { ObedienceCheckModal } from '@/components/room/ObedienceCheckModal';
 import { ResultScreen } from '@/components/room/ResultScreen';
 import { useRoomSync } from '@/lib/sync/useRoomSync';
 import { triggerHaptic } from '@/lib/media';
@@ -35,6 +38,16 @@ function RoomContent() {
     giveUp,
     restartGame,
     closeRoom,
+    loadRoulettePack,
+    triggerPunishPulse,
+    setLock,
+    triggerTrance,
+    endTrance,
+    triggerSubliminal,
+    sendObedienceCheck,
+    respondObedienceCheck,
+    failObedienceCheck,
+    setMetronome,
   } = useRoomSync(roomId, {
     isHost,
     onRoomClosed: () => {
@@ -67,7 +80,15 @@ function RoomContent() {
       />
       <FlashOverlay
         triggerAt={state.lastFlashAt}
-        variant={state.phase === 'result' ? 'gameover' : 'command'}
+        variant={
+          state.phase === 'result'
+            ? 'gameover'
+            : state.lastPunishPulse &&
+                state.lastPunishPulse.createdAt === state.lastFlashAt &&
+                state.lastPunishPulse.intensity === 'intense'
+              ? 'intense'
+              : 'command'
+        }
       />
 
       {state.phase === 'waiting' && (
@@ -89,18 +110,35 @@ function RoomContent() {
           onSendCommand={sendCommand}
           onSpinRoulette={spinRoulette}
           onUpdateRouletteItems={updateRouletteItems}
+          onLoadPack={loadRoulettePack}
+          onTriggerPunishPulse={triggerPunishPulse}
+          onSetLock={setLock}
+          onTriggerTrance={triggerTrance}
+          onEndTrance={endTrance}
+          onTriggerSubliminal={triggerSubliminal}
+          onSendObedienceCheck={sendObedienceCheck}
+          onSetMetronome={setMetronome}
           onCloseRoom={closeRoom}
         />
       )}
 
       {state.phase === 'playing' && myRole === 'M' && (
-        <SubmissiveView
-          roomId={roomId}
-          state={state}
-          onSendReaction={sendReaction}
-          onSendMedia={sendMedia}
-          onGiveUp={giveUp}
-        />
+        <>
+          <HypnoTranceOverlay trance={state.trance} />
+          <SubliminalOverlay burst={state.lastSubliminal} />
+          <ObedienceCheckModal
+            check={state.obedienceCheck}
+            onRespond={respondObedienceCheck}
+            onFail={failObedienceCheck}
+          />
+          <SubmissiveView
+            roomId={roomId}
+            state={state}
+            onSendReaction={sendReaction}
+            onSendMedia={sendMedia}
+            onGiveUp={giveUp}
+          />
+        </>
       )}
 
       {state.phase === 'playing' && !myRole && (

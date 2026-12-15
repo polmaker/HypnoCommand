@@ -87,6 +87,30 @@ textarea {
   text-shadow: 0 0 12px rgba(255, 30, 138, 0.7), 0 0 24px rgba(157, 0, 255, 0.45);
 }
 
+@keyframes hypno-glitch {
+  0%,
+  100% {
+    text-shadow: -2px 0 #ff1e8a, 2px 0 #9d00ff;
+    transform: translate(0, 0);
+  }
+  20% {
+    text-shadow: 2px 0 #ff1e8a, -2px 0 #00e5ff;
+    transform: translate(-1px, 1px);
+  }
+  40% {
+    text-shadow: -3px 0 #ff0040, 2px 0 #9d00ff;
+    transform: translate(1px, -1px);
+  }
+  60% {
+    text-shadow: 2px 0 #ff1e8a, -1px 0 #00e5ff;
+    transform: translate(0, 1px);
+  }
+}
+
+.glitch-text {
+  animation: hypno-glitch 0.45s infinite;
+}
+
 .glass-panel {
   background: linear-gradient(145deg, rgba(26, 12, 42, 0.82), rgba(13, 6, 22, 0.9));
   backdrop-filter: blur(14px);

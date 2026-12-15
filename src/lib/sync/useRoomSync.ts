@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
 import { cleanupRoomMedia } from '@/lib/media';
 import { applySyncEvent, createInitialRoomState } from '@/lib/sync/reducer';
+import { ROULETTE_PACKS } from '@/constants/presets';
 import {
   CommandItem,
   MediaItem,
   PeerInfo,
+  PresetPackId,
   ReactionItem,
   Role,
   RoomState,
@@ -459,6 +461,118 @@ export function useRoomSync(
     onRoomClosedRef.current?.();
   }, [sendPacket]);
 
+  const loadRoulettePack = useCallback(
+    (packId: PresetPackId) => {
+      const pack = ROULETTE_PACKS[packId];
+      if (!pack) return;
+      sendPacket({
+        type: 'LOAD_ROULETTE_PACK',
+        packId,
+        items: pack.items,
+      });
+    },
+    [sendPacket]
+  );
+
+  const triggerPunishPulse = useCallback(
+    (intensity: 'normal' | 'intense' = 'intense') => {
+      sendPacket({
+        type: 'TRIGGER_PUNISH_PULSE',
+        pulse: {
+          id: generateId('pulse'),
+          intensity,
+          createdAt: Date.now(),
+        },
+      });
+    },
+    [sendPacket]
+  );
+
+  const setLock = useCallback(
+    (target: 'giveUp' | 'reaction', durationSec: number) => {
+      const until = durationSec > 0 ? Date.now() + durationSec * 1000 : null;
+      sendPacket({ type: 'SET_LOCK', target, until });
+    },
+    [sendPacket]
+  );
+
+  const triggerTrance = useCallback(
+    (message = '頭を空っぽにして、ただ見つめなさい', durationSec = 15) => {
+      const startedAt = Date.now();
+      sendPacket({ type: 'TRIGGER_TRANCE', message, durationSec, startedAt });
+    },
+    [sendPacket]
+  );
+
+  const endTrance = useCallback(() => {
+    sendPacket({ type: 'END_TRANCE' });
+  }, [sendPacket]);
+
+  const triggerSubliminal = useCallback(
+    (text = '逆らえない') => {
+      sendPacket({
+        type: 'TRIGGER_SUBLIMINAL',
+        burst: {
+          id: generateId('sub'),
+          text,
+          createdAt: Date.now(),
+        },
+      });
+    },
+    [sendPacket]
+  );
+
+  const sendObedienceCheck = useCallback(
+    (
+      promptText = '今すぐ忠誠を示せ',
+      requiredLabel = 'はい、ご主人様',
+      durationSec = 5
+    ) => {
+      const now = Date.now();
+      sendPacket({
+        type: 'SEND_OBEDIENCE_CHECK',
+        check: {
+          id: generateId('check'),
+          promptText,
+          requiredLabel,
+          durationSec,
+          deadlineAt: now + durationSec * 1000,
+          status: 'pending',
+        },
+      });
+    },
+    [sendPacket]
+  );
+
+  const respondObedienceCheck = useCallback(
+    (checkId: string) => {
+      sendPacket({
+        type: 'RESPOND_OBEDIENCE_CHECK',
+        checkId,
+        respondedAt: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
+  const failObedienceCheck = useCallback(
+    (checkId: string) => {
+      sendPacket({
+        type: 'FAIL_OBEDIENCE_CHECK',
+        checkId,
+        failedAt: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
+  const setMetronome = useCallback(
+    (active: boolean, bpm: number) => {
+      sendPacket({ type: 'SET_METRONOME', active, bpm });
+    },
+    [sendPacket]
+  );
+
   const myRole: Role | null =
     state.roles.S === peerId ? 'S' : state.roles.M === peerId ? 'M' : null;
 
@@ -478,5 +592,15 @@ export function useRoomSync(
     giveUp,
     restartGame,
     closeRoom,
+    loadRoulettePack,
+    triggerPunishPulse,
+    setLock,
+    triggerTrance,
+    endTrance,
+    triggerSubliminal,
+    sendObedienceCheck,
+    respondObedienceCheck,
+    failObedienceCheck,
+    setMetronome,
   };
 }

@@ -4,6 +4,46 @@ export type RoomPhase = 'waiting' | 'playing' | 'result';
 
 export type ReactionLevel = 'calm' | 'shaken' | 'limit';
 
+export type PresetPackId = 'standard' | 'hard' | 'pet_shame';
+
+export interface PunishPulse {
+  id: string;
+  intensity: 'normal' | 'intense';
+  createdAt: number;
+}
+
+export interface LockState {
+  giveUpLockedUntil: number | null;
+  reactionLockedUntil: number | null;
+}
+
+export interface HypnoTranceState {
+  active: boolean;
+  message: string;
+  startedAt: number | null;
+  expiresAt: number | null;
+}
+
+export interface SubliminalBurst {
+  id: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface ObedienceCheck {
+  id: string;
+  promptText: string;
+  requiredLabel: string;
+  durationSec: number;
+  deadlineAt: number;
+  status: 'pending' | 'passed' | 'failed';
+}
+
+export interface MetronomeState {
+  active: boolean;
+  bpm: number;
+}
+
 export interface RouletteItem {
   id: string;
   title: string;
@@ -85,6 +125,14 @@ export interface RoomState {
   mediaItems: MediaItem[];
   /** 0 - 100 の限界度合い */
   limitGauge: number;
+  activePack: PresetPackId;
+  locks: LockState;
+  lastPunishPulse: PunishPulse | null;
+  trance: HypnoTranceState;
+  lastSubliminal: SubliminalBurst | null;
+  obedienceCheck: ObedienceCheck | null;
+  failedCheckCount: number;
+  metronome: MetronomeState;
   stats: SessionStats;
   /** 演出トリガー用のタイムスタンプ/ID */
   lastFlashAt: number | null;
@@ -105,4 +153,14 @@ export type SyncEvent =
   | { type: 'SEND_MEDIA'; media: MediaItem }
   | { type: 'GIVE_UP'; endedAt: number }
   | { type: 'RESTART_GAME'; swapRoles: boolean }
-  | { type: 'CLOSE_ROOM' };
+  | { type: 'CLOSE_ROOM' }
+  | { type: 'LOAD_ROULETTE_PACK'; packId: PresetPackId; items: RouletteItem[] }
+  | { type: 'TRIGGER_PUNISH_PULSE'; pulse: PunishPulse }
+  | { type: 'SET_LOCK'; target: 'giveUp' | 'reaction'; until: number | null }
+  | { type: 'TRIGGER_TRANCE'; message: string; durationSec: number; startedAt: number }
+  | { type: 'END_TRANCE' }
+  | { type: 'TRIGGER_SUBLIMINAL'; burst: SubliminalBurst }
+  | { type: 'SEND_OBEDIENCE_CHECK'; check: ObedienceCheck }
+  | { type: 'RESPOND_OBEDIENCE_CHECK'; checkId: string; respondedAt: number }
+  | { type: 'FAIL_OBEDIENCE_CHECK'; checkId: string; failedAt: number }
+  | { type: 'SET_METRONOME'; active: boolean; bpm: number };

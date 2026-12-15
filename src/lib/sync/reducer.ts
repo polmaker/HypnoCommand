@@ -23,6 +23,25 @@ export function createInitialRoomState(roomId: string): RoomState {
     reactions: [],
     mediaItems: [],
     limitGauge: 15,
+    activePack: 'standard',
+    locks: {
+      giveUpLockedUntil: null,
+      reactionLockedUntil: null,
+    },
+    lastPunishPulse: null,
+    trance: {
+      active: false,
+      message: '',
+      startedAt: null,
+      expiresAt: null,
+    },
+    lastSubliminal: null,
+    obedienceCheck: null,
+    failedCheckCount: 0,
+    metronome: {
+      active: false,
+      bpm: 80,
+    },
     stats: {
       startedAt: null,
       endedAt: null,
@@ -114,6 +133,24 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         reactions: [],
         mediaItems: [],
         limitGauge: 15,
+        locks: {
+          giveUpLockedUntil: null,
+          reactionLockedUntil: null,
+        },
+        lastPunishPulse: null,
+        trance: {
+          active: false,
+          message: '',
+          startedAt: null,
+          expiresAt: null,
+        },
+        lastSubliminal: null,
+        obedienceCheck: null,
+        failedCheckCount: 0,
+        metronome: {
+          active: false,
+          bpm: 80,
+        },
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -252,6 +289,24 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         reactions: [],
         mediaItems: [],
         limitGauge: 15,
+        locks: {
+          giveUpLockedUntil: null,
+          reactionLockedUntil: null,
+        },
+        lastPunishPulse: null,
+        trance: {
+          active: false,
+          message: '',
+          startedAt: null,
+          expiresAt: null,
+        },
+        lastSubliminal: null,
+        obedienceCheck: null,
+        failedCheckCount: 0,
+        metronome: {
+          active: false,
+          bpm: 80,
+        },
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -273,6 +328,148 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
 
     case 'CLOSE_ROOM': {
       return state;
+    }
+
+    case 'LOAD_ROULETTE_PACK': {
+      return {
+        ...state,
+        activePack: event.packId,
+        rouletteItems: event.items,
+      };
+    }
+
+    case 'TRIGGER_PUNISH_PULSE': {
+      return {
+        ...state,
+        lastPunishPulse: event.pulse,
+        lastFlashAt: event.pulse.createdAt,
+        limitGauge: Math.min(98, state.limitGauge + (event.pulse.intensity === 'intense' ? 6 : 3)),
+      };
+    }
+
+    case 'SET_LOCK': {
+      return {
+        ...state,
+        locks: {
+          ...state.locks,
+          ...(event.target === 'giveUp'
+            ? { giveUpLockedUntil: event.until }
+            : { reactionLockedUntil: event.until }),
+        },
+      };
+    }
+
+    case 'TRIGGER_TRANCE': {
+      return {
+        ...state,
+        trance: {
+          active: true,
+          message: event.message,
+          startedAt: event.startedAt,
+          expiresAt: event.startedAt + event.durationSec * 1000,
+        },
+        lastFlashAt: event.startedAt,
+      };
+    }
+
+    case 'END_TRANCE': {
+      return {
+        ...state,
+        trance: {
+          active: false,
+          message: '',
+          startedAt: null,
+          expiresAt: null,
+        },
+      };
+    }
+
+    case 'TRIGGER_SUBLIMINAL': {
+      return {
+        ...state,
+        lastSubliminal: event.burst,
+      };
+    }
+
+    case 'SEND_OBEDIENCE_CHECK': {
+      return {
+        ...state,
+        obedienceCheck: event.check,
+        lastFlashAt: Date.now(),
+      };
+    }
+
+    case 'RESPOND_OBEDIENCE_CHECK': {
+      if (
+        !state.obedienceCheck ||
+        state.obedienceCheck.id !== event.checkId ||
+        state.obedienceCheck.status !== 'pending'
+      ) {
+        return state;
+      }
+      const passedReaction: ReactionItem = {
+        id: `check-pass-${event.checkId}`,
+        label: `服従チェック応答: ${state.obedienceCheck.requiredLabel}`,
+        level: 'calm',
+        createdAt: event.respondedAt,
+      };
+      const nextReactions = [passedReaction, ...state.reactions];
+      return {
+        ...state,
+        obedienceCheck: {
+          ...state.obedienceCheck,
+          status: 'passed',
+        },
+        reactions: nextReactions,
+        stats: {
+          ...state.stats,
+          reactionCount: nextReactions.length,
+          topReaction: computeTopReaction(nextReactions),
+        },
+      };
+    }
+
+    case 'FAIL_OBEDIENCE_CHECK': {
+      if (
+        !state.obedienceCheck ||
+        state.obedienceCheck.id !== event.checkId ||
+        state.obedienceCheck.status !== 'pending'
+      ) {
+        return state;
+      }
+      const failedReaction: ReactionItem = {
+        id: `check-fail-${event.checkId}`,
+        label: '【命令不履行】制限時間切れ',
+        level: 'limit',
+        createdAt: event.failedAt,
+      };
+      const nextReactions = [failedReaction, ...state.reactions];
+      return {
+        ...state,
+        obedienceCheck: {
+          ...state.obedienceCheck,
+          status: 'failed',
+        },
+        failedCheckCount: state.failedCheckCount + 1,
+        limitGauge: Math.min(98, state.limitGauge + 15),
+        reactions: nextReactions,
+        lastFlashAt: event.failedAt,
+        stats: {
+          ...state.stats,
+          reactionCount: nextReactions.length,
+          topReaction: computeTopReaction(nextReactions),
+        },
+      };
+    }
+
+    case 'SET_METRONOME': {
+      return {
+        ...state,
+        metronome: {
+          active: event.active,
+          bpm: Math.max(40, Math.min(180, event.bpm)),
+        },
+      };
     }
 
     default:

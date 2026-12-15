@@ -24,6 +24,7 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
     try {
       // 1. ホストがルームを作成し、発行されたURLにゲストが入室できること
       await hostPage.goto('/');
+      await hostPage.screenshot({ path: 'test-evidence/screenshots/01-top-page.png' });
       await hostPage.getByTestId('create-room-btn').click();
       await expect(hostPage).toHaveURL(/\/room\/[a-zA-Z0-9-]+/);
 
@@ -45,6 +46,7 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       // ゲストが「M」を選択
       await guestPage.getByTestId('select-role-M').click();
       await expect(guestPage.getByTestId('select-role-M')).toContainText('あなた');
+      await guestPage.screenshot({ path: 'test-evidence/screenshots/02-lobby-role-lock.png' });
 
       // ホストがゲーム開始
       const startBtn = hostPage.getByTestId('start-game-btn');
@@ -65,15 +67,78 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       );
       await expect(guestPage.getByTestId('command-countdown')).toBeVisible();
 
-      // 4. ルーレットの項目のカスタム追加、回転実行と停止結果の双方同期
+      // 4. ルーレットのパック切替・カスタム追加、回転実行と停止結果の双方同期
       await hostPage.getByTestId('toggle-roulette-editor').click();
       await expect(hostPage.getByTestId('roulette-editor-panel')).toBeVisible();
+      // ペット・羞恥パックへ切り替え
+      await hostPage.getByTestId('pack-btn-pet_shame').click();
+      await expect(hostPage.getByTestId('roulette-editor-panel')).toContainText(
+        '子犬モード（1分間）'
+      );
       await hostPage.getByTestId('roulette-new-title').fill('カスタム催眠テスト');
       await hostPage.getByTestId('roulette-add-btn').click();
       await expect(hostPage.getByTestId('roulette-editor-panel')).toContainText(
         'カスタム催眠テスト'
       );
       await hostPage.getByTestId('toggle-roulette-editor').click();
+
+      // 4-b. 追い込みコントロール（追い打ちパルス・ギブアップ封印・リアクション禁止）の同期検証
+      await hostPage.getByTestId('punish-pulse-btn').click();
+      await hostPage.getByTestId('lock-giveup-btn').click();
+      await expect(guestPage.getByTestId('giveup-hold-btn')).toBeDisabled();
+      await expect(guestPage.getByTestId('giveup-hold-btn')).toContainText('ギブアップ封印中');
+      await hostPage.getByTestId('lock-giveup-btn').click();
+      await expect(guestPage.getByTestId('giveup-hold-btn')).toBeEnabled();
+
+      await hostPage.getByTestId('lock-reaction-btn').click();
+      await expect(guestPage.getByTestId('reaction-lock-badge')).toBeVisible();
+      await expect(guestPage.getByTestId('reaction-btn-react-shaken-1')).toBeDisabled();
+      await hostPage.getByTestId('lock-reaction-btn').click();
+      await expect(guestPage.getByTestId('reaction-btn-react-shaken-1')).toBeEnabled();
+
+      // 4-c. 催眠トランスモード＆サブリミナル＆効果音トグルの同期検証
+      await hostPage.getByTestId('trance-message-input').fill('意識を手放しなさい');
+      await hostPage.getByTestId('trigger-trance-btn').click();
+      await expect(guestPage.getByTestId('hypno-trance-overlay')).toBeVisible();
+      await expect(guestPage.getByTestId('trance-message')).toHaveText('意識を手放しなさい');
+      await guestPage.screenshot({ path: 'test-evidence/screenshots/04-trance-mode.png' });
+      await hostPage.getByTestId('end-trance-btn').click();
+      await expect(guestPage.getByTestId('hypno-trance-overlay')).toBeHidden();
+
+      await hostPage.getByTestId('subliminal-btn-逆らえない').click();
+      await expect(guestPage.getByTestId('subliminal-overlay')).toContainText('逆らえない');
+
+      await guestPage.getByTestId('toggle-sound-btn').click();
+      await expect(guestPage.getByTestId('toggle-sound-btn')).toContainText('消音');
+      await guestPage.getByTestId('toggle-sound-btn').click();
+      await expect(guestPage.getByTestId('toggle-sound-btn')).toContainText('効果音ON');
+
+      // 4-d. 緊急服従チェック（成功フロー＆時間切れペナルティフロー）＋ BPMメトロノーム同期
+      await hostPage.getByTestId('send-obedience-btn').click();
+      await expect(guestPage.getByTestId('obedience-check-modal')).toBeVisible();
+      await guestPage.screenshot({ path: 'test-evidence/screenshots/05-obedience-check.png' });
+      await guestPage.getByTestId('obedience-respond-btn').click();
+      await expect(guestPage.getByTestId('obedience-check-modal')).toBeHidden();
+      await expect(hostPage.getByTestId('obedience-status-badge')).toHaveText('服従成功');
+
+      // 時間切れペナルティフロー（2秒）
+      await hostPage.getByTestId('obedience-duration-select').selectOption('2');
+      await hostPage.getByTestId('send-obedience-btn').click();
+      await expect(guestPage.getByTestId('obedience-check-modal')).toBeVisible();
+      await expect(hostPage.getByTestId('obedience-status-badge')).toHaveText(
+        '命令不履行！',
+        { timeout: 6000 }
+      );
+      await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
+        '【命令不履行】制限時間切れ'
+      );
+
+      // BPMメトロノーム同期
+      await hostPage.getByTestId('toggle-metronome-btn').click();
+      await expect(guestPage.getByTestId('submissive-metronome-bar')).toBeVisible();
+      await expect(guestPage.getByTestId('submissive-bpm-value')).toHaveText('80 BPM');
+      await hostPage.getByTestId('toggle-metronome-btn').click();
+      await expect(guestPage.getByTestId('submissive-metronome-bar')).toBeHidden();
 
       // ルーレット回転実行
       await hostPage.getByTestId('spin-roulette-btn').click();
@@ -126,6 +191,9 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await guestPage.getByTestId('confirm-send-photo-btn').click();
       await expect(hostPage.getByTestId('received-photo-card')).toBeVisible();
 
+      await hostPage.screenshot({ path: 'test-evidence/screenshots/03-dominant-play.png' });
+      await guestPage.screenshot({ path: 'test-evidence/screenshots/03-submissive-play.png' });
+
       // 7. 「我慢の限界（ギブアップ）」長押し操作による勝敗決着とリザルト画面への遷移、役割交代フロー
       const giveUpBtn = guestPage.getByTestId('giveup-hold-btn');
       const box = await giveUpBtn.boundingBox();
@@ -141,6 +209,10 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await expect(hostPage.getByTestId('result-screen')).toContainText(
         'あなたの完全勝利！'
       );
+      await expect(hostPage.getByTestId('result-title-badge')).toContainText(
+        '従順なペット調教完了'
+      );
+      await hostPage.screenshot({ path: 'test-evidence/screenshots/06-result-title.png' });
 
       // 役割交代してもう一回
       await hostPage.getByTestId('swap-restart-btn').click();

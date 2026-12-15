@@ -2,25 +2,44 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
+  AlertOctagon,
   Clock,
   Crown,
+  Eye,
+  Flame,
   History,
+  Lock,
   LogOut,
   MessageSquareHeart,
   Send,
+  ShieldAlert,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import { TIMER_OPTIONS } from '@/constants/presets';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaReceiverCard } from '@/components/room/MediaReceiverCard';
-import { RoomState, RouletteItem } from '@/types/hypno';
+import { PresetPackId, RoomState, RouletteItem } from '@/types/hypno';
 
 interface DominantViewProps {
   state: RoomState;
   onSendCommand: (text: string, durationSec?: number) => void;
   onSpinRoulette: () => void;
   onUpdateRouletteItems: (items: RouletteItem[]) => void;
+  onLoadPack: (packId: PresetPackId) => void;
+  onTriggerPunishPulse: (intensity?: 'normal' | 'intense') => void;
+  onSetLock: (target: 'giveUp' | 'reaction', durationSec: number) => void;
+  onTriggerTrance: (message?: string, durationSec?: number) => void;
+  onEndTrance: () => void;
+  onTriggerSubliminal: (text: string) => void;
+  onSendObedienceCheck: (
+    promptText: string,
+    requiredLabel: string,
+    durationSec: number
+  ) => void;
+  onSetMetronome: (active: boolean, bpm: number) => void;
   onCloseRoom: () => void;
 }
 
@@ -44,11 +63,28 @@ export function DominantView({
   onSendCommand,
   onSpinRoulette,
   onUpdateRouletteItems,
+  onLoadPack,
+  onTriggerPunishPulse,
+  onSetLock,
+  onTriggerTrance,
+  onEndTrance,
+  onTriggerSubliminal,
+  onSendObedienceCheck,
+  onSetMetronome,
   onCloseRoom,
 }: DominantViewProps) {
   const [commandText, setCommandText] = useState('');
   const [timerSec, setTimerSec] = useState<number>(30);
+  const [tranceText, setTranceText] = useState('頭を空っぽにして、ただ見つめなさい');
+  const [checkPrompt, setCheckPrompt] = useState('今すぐ忠誠を示せ');
+  const [checkLabel, setCheckLabel] = useState('はい、ご主人様');
+  const [checkDuration, setCheckDuration] = useState(5);
   const remainingSec = useRemainingSeconds(state.currentCommand?.expiresAt);
+  const giveUpLockRem = useRemainingSeconds(state.locks.giveUpLockedUntil ?? undefined);
+  const reactionLockRem = useRemainingSeconds(state.locks.reactionLockedUntil ?? undefined);
+  const tranceRem = useRemainingSeconds(
+    state.trance.active ? (state.trance.expiresAt ?? undefined) : undefined
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,6 +126,234 @@ export function DominantView({
 
       {/* 限界ゲージ */}
       <LimitGauge value={state.limitGauge} />
+
+      {/* 追い込み・調教コントロール */}
+      <div className="glass-panel rounded-2xl p-3.5 space-y-2.5">
+        <p className="text-xs font-bold text-pink-200 flex items-center gap-1.5">
+          <Flame className="w-4 h-4 text-[#FF1E8A]" />
+          追い込み・強制コントロール
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => onTriggerPunishPulse('intense')}
+            data-testid="punish-pulse-btn"
+            className="px-3 py-2.5 rounded-xl bg-gradient-to-r from-[#FF1E8A]/30 to-rose-600/30 hover:from-[#FF1E8A]/45 hover:to-rose-600/45 border border-[#FF1E8A]/50 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition active:scale-[0.98] cursor-pointer"
+          >
+            <Flame className="w-4 h-4 text-[#FF4DA6]" />
+            追い打ちフラッシュ＆振動
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onSetLock('giveUp', giveUpLockRem && giveUpLockRem > 0 ? 0 : 15)
+            }
+            data-testid="lock-giveup-btn"
+            className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              giveUpLockRem && giveUpLockRem > 0
+                ? 'border-rose-400 bg-rose-600/30 text-white'
+                : 'border-purple-400/35 bg-black/40 hover:bg-purple-900/30 text-purple-100'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {giveUpLockRem && giveUpLockRem > 0
+              ? `ギブアップ封印中 (${giveUpLockRem}s) 解除`
+              : 'ギブアップ封印 (15秒)'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onSetLock('reaction', reactionLockRem && reactionLockRem > 0 ? 0 : 10)
+            }
+            data-testid="lock-reaction-btn"
+            className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              reactionLockRem && reactionLockRem > 0
+                ? 'border-amber-400 bg-amber-600/30 text-white'
+                : 'border-purple-400/35 bg-black/40 hover:bg-purple-900/30 text-purple-100'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            {reactionLockRem && reactionLockRem > 0
+              ? `リアクション禁止中 (${reactionLockRem}s) 解除`
+              : 'リアクション禁止 (10秒)'}
+          </button>
+        </div>
+
+        {/* 催眠トランス＆サブリミナル */}
+        <div className="border-t border-white/10 pt-2.5 space-y-2">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={tranceText}
+              onChange={(e) => setTranceText(e.target.value)}
+              placeholder="トランス中の催眠メッセージ"
+              data-testid="trance-message-input"
+              className="flex-1 rounded-lg bg-black/50 border border-purple-400/30 px-3 py-2 text-xs text-white placeholder:text-purple-300/40 focus:outline-none focus:border-[#FF1E8A]"
+            />
+            {tranceRem && tranceRem > 0 ? (
+              <button
+                type="button"
+                onClick={onEndTrance}
+                data-testid="end-trance-btn"
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-4 h-4" />
+                トランス解除 ({tranceRem}s)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onTriggerTrance(tranceText, 15)}
+                data-testid="trigger-trance-btn"
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#9D00FF] to-[#FF1E8A] hover:brightness-110 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-4 h-4" />
+                催眠トランス発動 (15秒)
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-purple-300/80 flex items-center gap-1 mr-1">
+              <Zap className="w-3 h-3 text-[#FF4DA6]" />
+              サブリミナル:
+            </span>
+            {['逆らえない', 'もっと深く', '頭が空っぽに', 'ごめんなさい'].map(
+              (word) => (
+                <button
+                  key={word}
+                  type="button"
+                  onClick={() => onTriggerSubliminal(word)}
+                  data-testid={`subliminal-btn-${word}`}
+                  className="px-2.5 py-1 rounded-md bg-purple-900/40 hover:bg-[#FF1E8A]/30 border border-purple-400/30 text-[11px] font-bold text-pink-100 transition cursor-pointer"
+                >
+                  {word}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {/* 緊急服従チェック & BPMメトロノーム */}
+        <div className="border-t border-white/10 pt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* 緊急服従チェック */}
+          <div className="rounded-xl bg-black/40 border border-purple-400/25 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-pink-200 flex items-center gap-1.5">
+                <AlertOctagon className="w-3.5 h-3.5 text-[#FF1E8A]" />
+                緊急服従チェック
+              </span>
+              {state.obedienceCheck && (
+                <span
+                  data-testid="obedience-status-badge"
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                    state.obedienceCheck.status === 'pending'
+                      ? 'bg-amber-500/20 text-amber-200'
+                      : state.obedienceCheck.status === 'passed'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-rose-500/25 text-rose-300'
+                  }`}
+                >
+                  {state.obedienceCheck.status === 'pending'
+                    ? '応答待ち…'
+                    : state.obedienceCheck.status === 'passed'
+                      ? '服従成功'
+                      : '命令不履行！'}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                value={checkPrompt}
+                onChange={(e) => setCheckPrompt(e.target.value)}
+                placeholder="質問・命令"
+                data-testid="obedience-prompt-input"
+                className="rounded-lg bg-black/60 border border-purple-400/30 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#FF1E8A]"
+              />
+              <input
+                type="text"
+                value={checkLabel}
+                onChange={(e) => setCheckLabel(e.target.value)}
+                placeholder="応答ボタン文字"
+                data-testid="obedience-label-input"
+                className="rounded-lg bg-black/60 border border-purple-400/30 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#FF1E8A]"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={checkDuration}
+                onChange={(e) => setCheckDuration(Number(e.target.value))}
+                data-testid="obedience-duration-select"
+                className="rounded-lg bg-black/60 border border-purple-400/30 px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value={2}>2秒</option>
+                <option value={5}>5秒</option>
+                <option value={10}>10秒</option>
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  onSendObedienceCheck(
+                    checkPrompt.trim() || '今すぐ忠誠を示せ',
+                    checkLabel.trim() || 'はい、ご主人様',
+                    checkDuration
+                  )
+                }
+                disabled={state.obedienceCheck?.status === 'pending'}
+                data-testid="send-obedience-btn"
+                className="flex-1 py-1.5 px-3 rounded-lg bg-[#FF1E8A] hover:bg-[#E0115F] disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+              >
+                チェック送信
+              </button>
+            </div>
+          </div>
+
+          {/* BPMリズム連動メトロノーム */}
+          <div className="rounded-xl bg-black/40 border border-purple-400/25 p-3 space-y-2 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-purple-200 flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-[#9D00FF]" />
+                リズム強制メトロノーム
+              </span>
+              <span
+                className="font-mono text-xs font-bold text-[#FF4DA6]"
+                data-testid="dominant-bpm-value"
+              >
+                {state.metronome.bpm} BPM
+              </span>
+            </div>
+            <input
+              type="range"
+              min={40}
+              max={180}
+              step={5}
+              value={state.metronome.bpm}
+              onChange={(e) =>
+                onSetMetronome(state.metronome.active, Number(e.target.value))
+              }
+              data-testid="bpm-slider"
+              className="w-full accent-[#FF1E8A] cursor-pointer"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                onSetMetronome(!state.metronome.active, state.metronome.bpm)
+              }
+              data-testid="toggle-metronome-btn"
+              className={`w-full py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                state.metronome.active
+                  ? 'border-[#FF1E8A] bg-[#FF1E8A]/30 text-white'
+                  : 'border-purple-400/35 bg-black/50 text-purple-200 hover:bg-purple-900/30'
+              }`}
+            >
+              {state.metronome.active ? 'メトロノーム停止' : 'メトロノーム開始'}
+            </button>
+          </div>
+        </div>
+      </div>
 
       {/* 自由テキスト指示フォーム */}
       <form
@@ -167,8 +431,10 @@ export function DominantView({
           items={state.rouletteItems}
           spinState={state.rouletteSpin}
           editable={true}
+          activePack={state.activePack}
           onSpin={onSpinRoulette}
           onUpdateItems={onUpdateRouletteItems}
+          onLoadPack={onLoadPack}
         />
 
         <div className="space-y-4">

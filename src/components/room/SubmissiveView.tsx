@@ -3,14 +3,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Activity,
   AlertTriangle,
   Clock,
   HeartHandshake,
+  Lock,
   MessageSquarePlus,
   Send,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { REACTION_PRESETS } from '@/constants/presets';
+import { soundEngine } from '@/lib/soundEngine';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaRecorderPanel } from '@/components/room/MediaRecorderPanel';
@@ -41,6 +46,7 @@ export function SubmissiveView({
   const [note, setNote] = useState('');
   const [now, setNow] = useState<number>(() => Date.now());
   const [sentFeedback, setSentFeedback] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
 
   // 長押しギブアップ用ステート
   const [holdProgress, setHoldProgress] = useState(0);
@@ -50,17 +56,86 @@ export function SubmissiveView({
   const gaveUpRef = useRef(false);
 
   const expiresAt = state.currentCommand?.expiresAt;
+  const hasActiveLock = Boolean(
+    state.locks.giveUpLockedUntil || state.locks.reactionLockedUntil
+  );
   useEffect(() => {
-    if (!expiresAt) return;
+    if (!expiresAt && !hasActiveLock) return;
     const id = setInterval(() => {
       setNow(Date.now());
     }, 250);
     return () => clearInterval(id);
-  }, [expiresAt]);
+  }, [expiresAt, hasActiveLock]);
 
   const remainingSec = expiresAt
     ? Math.max(0, Math.ceil((expiresAt - now) / 1000))
     : null;
+  const giveUpLockSec = state.locks.giveUpLockedUntil
+    ? Math.max(0, Math.ceil((state.locks.giveUpLockedUntil - now) / 1000))
+    : 0;
+  const reactionLockSec = state.locks.reactionLockedUntil
+    ? Math.max(0, Math.ceil((state.locks.reactionLockedUntil - now) / 1000))
+    : 0;
+  const isGiveUpLocked = giveUpLockSec > 0;
+  const isReactionLocked = reactionLockSec > 0;
+  const isHighStress = state.limitGauge >= 75;
+
+  // 心拍音の定期再生（限界ゲージ連動）
+  useEffect(() => {
+    const intervalMs =
+      state.limitGauge >= 75 ? 600 : state.limitGauge >= 40 ? 950 : 1450;
+    const id = setInterval(() => {
+      soundEngine.playHeartbeat(state.limitGauge / 100);
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [state.limitGauge]);
+
+  // 残り5秒以下のカウントダウン電子音
+  const prevBeepSecRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      remainingSec !== null &&
+      remainingSec > 0 &&
+      remainingSec <= 5 &&
+      prevBeepSecRef.current !== remainingSec
+    ) {
+      prevBeepSecRef.current = remainingSec;
+      soundEngine.playCountdownBeep(remainingSec <= 2);
+    }
+  }, [remainingSec]);
+
+  // 追い打ちパルス受信時の警告音
+  const prevPulseIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      state.lastPunishPulse &&
+      state.lastPunishPulse.id !== prevPulseIdRef.current
+    ) {
+      prevPulseIdRef.current = state.lastPunishPulse.id;
+      soundEngine.playAlert();
+    }
+  }, [state.lastPunishPulse]);
+
+  // メトロノーム同期クリック音
+  const [beatTick, setBeatTick] = useState(0);
+  useEffect(() => {
+    if (!state.metronome.active) return;
+    const intervalMs = Math.round(60000 / Math.max(40, state.metronome.bpm));
+    let count = 0;
+    const id = setInterval(() => {
+      count += 1;
+      setBeatTick(count);
+      soundEngine.playMetronomeClick(count % 4 === 1);
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [state.metronome.active, state.metronome.bpm]);
+
+  const toggleMute = () => {
+    soundEngine.unlock();
+    const next = !muted;
+    soundEngine.setMuted(next);
+    setMuted(next);
+  };
 
   useEffect(() => {
     return () => {
@@ -69,7 +144,7 @@ export function SubmissiveView({
   }, []);
 
   const startHold = () => {
-    if (gaveUpRef.current) return;
+    if (gaveUpRef.current || isGiveUpLocked) return;
     setIsHolding(true);
     holdStartRef.current = Date.now();
     setHoldProgress(0);
@@ -99,6 +174,7 @@ export function SubmissiveView({
   };
 
   const handleTapReaction = (preset: ReactionPreset) => {
+    soundEngine.unlock();
     onSendReaction(preset.label, preset.level, preset.gaugeDelta, note);
     setNote('');
     setSentFeedback(preset.label);
@@ -106,7 +182,15 @@ export function SubmissiveView({
   };
 
   return (
-    <div
+    <motion.div
+      key={state.lastPunishPulse?.id ?? 'submissive-root'}
+      initial={state.lastPunishPulse ? { x: 0 } : false}
+      animate={
+        state.lastPunishPulse
+          ? { x: [0, -10, 10, -8, 8, -4, 4, 0] }
+          : { x: 0 }
+      }
+      transition={{ duration: 0.45 }}
       className="relative z-10 w-full max-w-xl mx-auto px-4 py-4 pb-28 space-y-4"
       data-testid="submissive-view"
     >
@@ -125,10 +209,62 @@ export function SubmissiveView({
             </p>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={toggleMute}
+          data-testid="toggle-sound-btn"
+          aria-label={muted ? 'サウンドを有効化' : 'サウンドをミュート'}
+          className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+            muted
+              ? 'border-white/15 bg-black/50 text-purple-300/70'
+              : 'border-[#FF1E8A]/45 bg-[#FF1E8A]/15 text-pink-200'
+          }`}
+        >
+          {muted ? (
+            <>
+              <VolumeX className="w-3.5 h-3.5" />
+              消音
+            </>
+          ) : (
+            <>
+              <Volume2 className="w-3.5 h-3.5" />
+              効果音ON
+            </>
+          )}
+        </button>
       </header>
 
       {/* 限界ゲージ */}
       <LimitGauge value={state.limitGauge} compact />
+
+      {/* メトロノーム同期インジケーター */}
+      {state.metronome.active && (
+        <div
+          data-testid="submissive-metronome-bar"
+          className="glass-panel rounded-xl px-4 py-2.5 flex items-center justify-between border border-[#FF1E8A]/45"
+        >
+          <div className="flex items-center gap-2.5">
+            <motion.div
+              key={beatTick}
+              initial={{ scale: 1.45 }}
+              animate={{ scale: 1 }}
+              transition={{ duration: 0.18 }}
+              className="w-4 h-4 rounded-full bg-[#FF1E8A] shadow-[0_0_12px_#FF1E8A]"
+            />
+            <span className="text-xs font-bold text-pink-100 flex items-center gap-1">
+              <Activity className="w-3.5 h-3.5 text-[#FF4DA6]" />
+              このリズムに合わせて動いて
+            </span>
+          </div>
+          <span
+            className="font-mono text-sm font-black text-[#FF4DA6]"
+            data-testid="submissive-bpm-value"
+          >
+            {state.metronome.bpm} BPM
+          </span>
+        </div>
+      )}
 
       {/* ルーレット回転中は同期ホイールを大きく表示 */}
       <AnimatePresence>
@@ -166,7 +302,9 @@ export function SubmissiveView({
         {state.currentCommand ? (
           <>
             <p
-              className="text-xl sm:text-2xl font-black text-white leading-snug neon-text"
+              className={`text-xl sm:text-2xl font-black text-white leading-snug neon-text ${
+                isHighStress ? 'glitch-text' : ''
+              }`}
               data-testid="current-command-text"
             >
               {state.currentCommand.text}
@@ -207,11 +345,19 @@ export function SubmissiveView({
           <h2 className="text-xs sm:text-sm font-bold text-pink-200 uppercase tracking-wider">
             クイック・リアクション
           </h2>
-          {sentFeedback && (
+          {isReactionLocked ? (
+            <span
+              data-testid="reaction-lock-badge"
+              className="text-xs font-bold text-amber-300 flex items-center gap-1"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              禁止中 ({reactionLockSec}s)
+            </span>
+          ) : sentFeedback ? (
             <span className="text-xs font-bold text-emerald-300">
               「{sentFeedback}」を送信！
             </span>
-          )}
+          ) : null}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -227,9 +373,10 @@ export function SubmissiveView({
               <button
                 key={preset.id}
                 type="button"
+                disabled={isReactionLocked}
                 onClick={() => handleTapReaction(preset)}
                 data-testid={`reaction-btn-${preset.id}`}
-                className={`rounded-xl border px-3 py-3 text-xs sm:text-sm font-bold transition active:scale-[0.97] cursor-pointer ${toneClass}`}
+                className={`rounded-xl border px-3 py-3 text-xs sm:text-sm font-bold transition active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${toneClass}`}
               >
                 {preset.label}
               </button>
@@ -273,12 +420,13 @@ export function SubmissiveView({
         <div className="max-w-xl mx-auto">
           <button
             type="button"
+            disabled={isGiveUpLocked}
             onPointerDown={startHold}
             onPointerUp={cancelHold}
             onPointerLeave={cancelHold}
             onPointerCancel={cancelHold}
             data-testid="giveup-hold-btn"
-            className="relative w-full overflow-hidden rounded-2xl border-2 border-rose-500/70 bg-rose-950/70 py-3.5 px-5 text-white font-black text-sm sm:text-base shadow-[0_0_24px_rgba(244,63,94,0.35)] select-none cursor-pointer active:scale-[0.99]"
+            className="relative w-full overflow-hidden rounded-2xl border-2 border-rose-500/70 bg-rose-950/70 py-3.5 px-5 text-white font-black text-sm sm:text-base shadow-[0_0_24px_rgba(244,63,94,0.35)] select-none cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {/* プログレスバー背景 */}
             <div
@@ -286,14 +434,23 @@ export function SubmissiveView({
               style={{ width: `${holdProgress}%` }}
             />
             <span className="relative z-10 flex items-center justify-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-rose-300" />
-              {isHolding
-                ? `そのまま長押し… (${Math.round(holdProgress)}%)`
-                : '我慢の限界（2秒長押しでギブアップ）'}
+              {isGiveUpLocked ? (
+                <>
+                  <Lock className="w-5 h-5 text-rose-300" />
+                  {`ギブアップ封印中…耐えて (${giveUpLockSec}s)`}
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="w-5 h-5 text-rose-300" />
+                  {isHolding
+                    ? `そのまま長押し… (${Math.round(holdProgress)}%)`
+                    : '我慢の限界（2秒長押しでギブアップ）'}
+                </>
+              )}
             </span>
           </button>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

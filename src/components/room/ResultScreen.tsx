@@ -3,6 +3,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import {
+  Award,
   Clock,
   Crown,
   LogOut,
@@ -26,6 +27,18 @@ function formatDuration(startedAt: number | null, endedAt: number | null): strin
   const min = Math.floor(sec / 60);
   const rem = sec % 60;
   return min > 0 ? `${min}分${rem}秒` : `${rem}秒`;
+}
+
+function computeResultTitle(state: RoomState): string {
+  if (state.activePack === 'pet_shame') return '従順なペット調教完了';
+  if (state.mediaItems.length >= 2) return '恥ずかしい報告の虜';
+  if (state.stats.commandCount >= 5) return '命令中毒の服従者';
+  const sec =
+    state.stats.startedAt && state.stats.endedAt
+      ? (state.stats.endedAt - state.stats.startedAt) / 1000
+      : 0;
+  if (sec >= 120) return '鉄壁の我慢強さ';
+  return '完全敗北の虜';
 }
 
 export function ResultScreen({
@@ -106,6 +119,19 @@ export function ResultScreen({
           <span className="text-purple-200/80">最多リアクション</span>
           <span className="font-bold text-[#FF4DA6]">
             {state.stats.topReaction ?? 'なし'}
+          </span>
+        </div>
+
+        <div
+          data-testid="result-title-badge"
+          className="rounded-xl bg-gradient-to-r from-[#FF1E8A]/20 to-[#9D00FF]/20 border border-[#FF1E8A]/45 px-4 py-3 flex items-center justify-between text-sm"
+        >
+          <span className="text-pink-200 flex items-center gap-1.5 font-semibold">
+            <Award className="w-4 h-4 text-[#FF1E8A]" />
+            獲得称号
+          </span>
+          <span className="font-black text-white neon-text">
+            {computeResultTitle(state)}
           </span>
         </div>
       </div>

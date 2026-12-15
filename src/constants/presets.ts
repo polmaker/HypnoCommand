@@ -1,4 +1,4 @@
-import { ReactionPreset, RouletteItem } from '@/types/hypno';
+import { PresetPackId, ReactionPreset, RouletteItem } from '@/types/hypno';
 
 export const DEFAULT_ROULETTE_ITEMS: RouletteItem[] = [
   {
@@ -48,6 +48,122 @@ export const DEFAULT_ROULETTE_ITEMS: RouletteItem[] = [
     description: '指示側がその場で好きな罰ゲームをテキストで追加指定',
   },
 ];
+
+export const HARD_ROULETTE_ITEMS: RouletteItem[] = [
+  {
+    id: 'hard-1',
+    title: '限界寸止めループ（45秒）',
+    description: '止める→再開を指示側のタイミングで繰り返し焦らし続ける',
+    durationSec: 45,
+  },
+  {
+    id: 'hard-2',
+    title: '絶対無言・吐息禁止（90秒）',
+    description: '少しでも声や吐息が漏れたら即座にペナルティ報告',
+    durationSec: 90,
+  },
+  {
+    id: 'hard-3',
+    title: '超高速ペース強制（30秒）',
+    description: '限界を無視して全力スピードで追い込み続ける',
+    durationSec: 30,
+  },
+  {
+    id: 'hard-4',
+    title: 'おねだりボイス提出',
+    description: '「もっと厳しくしてください」と甘い声で録音して送信',
+  },
+  {
+    id: 'hard-5',
+    title: '両手封印・放置（30秒）',
+    description: '両手を頭の上や背中に回し、完全に触れるのを禁止',
+    durationSec: 30,
+  },
+  {
+    id: 'hard-6',
+    title: '視線固定・呼吸同期',
+    description: '画面の催眠リングだけを見つめ、指示側のペースで深呼吸',
+    durationSec: 45,
+  },
+  {
+    id: 'hard-7',
+    title: '連続リアクション報告',
+    description: '10秒ごとに今の恥ずかしい状態をリアクションボタンで申告',
+    durationSec: 40,
+  },
+  {
+    id: 'hard-8',
+    title: '指示側の特別罰ゲーム',
+    description: '指示側がその場で最も厳しい追加命令を指定',
+  },
+];
+
+export const PET_SHAME_ROULETTE_ITEMS: RouletteItem[] = [
+  {
+    id: 'pet-1',
+    title: '子犬モード（1分間）',
+    description: '語尾に必ず「ワン」を付けて、音声録音で返事をする',
+    durationSec: 60,
+  },
+  {
+    id: 'pet-2',
+    title: 'お座り・お手ポーズキープ',
+    description: '指定されたペットの姿勢のまま、動いたら即報告する',
+    durationSec: 45,
+  },
+  {
+    id: 'pet-3',
+    title: 'おあずけ（30秒絶対静止）',
+    description: '「よし」と言われるまで一切の動き・反応を禁止',
+    durationSec: 30,
+  },
+  {
+    id: 'pet-4',
+    title: '鳴き声テスト（ボイス送信）',
+    description: '指定された動物（犬・猫など）の鳴き声を甘えて10秒録音',
+  },
+  {
+    id: 'pet-5',
+    title: '恥ずかしいセリフ復唱',
+    description: '指示側が決めた羞恥セリフをそのまま声に出して録音送信',
+  },
+  {
+    id: 'pet-6',
+    title: 'ポーズ報告（写真送信）',
+    description: '指定の恥ずかしいポーズをとり、確認写真を送る',
+  },
+  {
+    id: 'pet-7',
+    title: 'ご主人様への懇願コール',
+    description: '「許してください」ではなく「もっと調教してください」と懇願',
+  },
+  {
+    id: 'pet-8',
+    title: 'ご主人様の自由調教',
+    description: '指示側がその場で好きなロールプレイ命令を指定',
+  },
+];
+
+export const ROULETTE_PACKS: Record<
+  PresetPackId,
+  { label: string; badge: string; items: RouletteItem[] }
+> = {
+  standard: {
+    label: 'スタンダード',
+    badge: '基本',
+    items: DEFAULT_ROULETTE_ITEMS,
+  },
+  hard: {
+    label: 'ハード追い込み',
+    badge: 'HARD',
+    items: HARD_ROULETTE_ITEMS,
+  },
+  pet_shame: {
+    label: 'ペット・羞恥',
+    badge: 'SHAME',
+    items: PET_SHAME_ROULETTE_ITEMS,
+  },
+};
 
 export const REACTION_PRESETS: ReactionPreset[] = [
   {
