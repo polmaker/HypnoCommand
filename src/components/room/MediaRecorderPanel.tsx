@@ -17,6 +17,7 @@ interface MediaRecorderPanelProps {
   roomId: string;
   onSendMedia: (media: Omit<MediaItem, 'id' | 'createdAt'>) => void;
   onStorageError?: (err: SyncErrorInfo) => void;
+  onRecordingChange?: (recording: boolean) => void;
 }
 
 const MAX_AUDIO_SEC = 30;
@@ -41,6 +42,7 @@ export function MediaRecorderPanel({
   roomId,
   onSendMedia,
   onStorageError,
+  onRecordingChange,
 }: MediaRecorderPanelProps) {
   // 音声録音ステート
   const [recording, setRecording] = useState(false);
@@ -118,17 +120,23 @@ export function MediaRecorderPanel({
 
       recorder.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: resolvedMime });
+        setRecording(false);
+        onRecordingChange?.(false);
+        stopStream();
+        if (blob.size === 0) {
+          setAudioError('音声データが取得できませんでした。もう一度録音してください。');
+          return;
+        }
         if (audioUrl) URL.revokeObjectURL(audioUrl);
         const url = URL.createObjectURL(blob);
         setAudioBlob(blob);
         setAudioUrl(url);
-        setRecording(false);
-        stopStream();
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setRecording(true);
+      onRecordingChange?.(true);
 
       timerRef.current = setInterval(() => {
         recordSecRef.current += 1;
@@ -186,11 +194,15 @@ export function MediaRecorderPanel({
           occurredAt: Date.now(),
         });
       }
+      if (uploaded.failed || !uploaded.url) {
+        setAudioError(`音声の送信に失敗しました（${uploaded.storageError || 'アップロードエラー'}）`);
+        return;
+      }
       onSendMedia({
         kind: 'audio',
         url: uploaded.url,
         storagePath: uploaded.storagePath,
-        mimeType: audioMime,
+        mimeType: uploaded.mimeType || audioMime,
         durationSec: Math.max(1, recordSec),
       });
       resetAudio();
@@ -241,11 +253,15 @@ export function MediaRecorderPanel({
           occurredAt: Date.now(),
         });
       }
+      if (uploaded.failed || !uploaded.url) {
+        setAudioError(`写真の送信に失敗しました（${uploaded.storageError || 'アップロードエラー'}）`);
+        return;
+      }
       onSendMedia({
         kind: 'image',
         url: uploaded.url,
         storagePath: uploaded.storagePath,
-        mimeType: imageFile.type || 'image/jpeg',
+        mimeType: uploaded.mimeType || imageFile.type || 'image/jpeg',
       });
       cancelImage();
       setMediaNotice('写真を送信しました');

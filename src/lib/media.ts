@@ -15,11 +15,84 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+export function normalizeMimeType(
+  mimeType: string,
+  kind: 'audio' | 'image'
+): string {
+  const base = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (base.startsWith(`${kind}/`)) {
+    return base;
+  }
+  return kind === 'audio' ? 'audio/webm' : 'image/jpeg';
+}
+
+const MAX_IMAGE_DIMENSION = 1600;
+const SKIP_COMPRESS_BYTES = 350 * 1024; // 350KB以下はそのまま送信
+const MAX_INLINE_DATAURL_BYTES = 180 * 1024; // WebSocketフォールバック上限
+
+async function compressImageIfNeeded(
+  blob: Blob,
+  mimeType: string
+): Promise<{ blob: Blob; mimeType: string }> {
+  if (typeof window === 'undefined' || blob.size <= SKIP_COMPRESS_BYTES) {
+    return { blob, mimeType };
+  }
+
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      try {
+        let { width, height } = img;
+        if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+          const ratio = Math.min(
+            MAX_IMAGE_DIMENSION / width,
+            MAX_IMAGE_DIMENSION / height
+          );
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({ blob, mimeType });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (compressed) => {
+            if (compressed && compressed.size > 0 && compressed.size < blob.size) {
+              resolve({ blob: compressed, mimeType: 'image/jpeg' });
+            } else {
+              resolve({ blob, mimeType });
+            }
+          },
+          'image/jpeg',
+          0.82
+        );
+      } catch {
+        resolve({ blob, mimeType });
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({ blob, mimeType });
+    };
+    img.src = objectUrl;
+  });
+}
+
 export interface UploadMediaResult {
   url: string;
   storagePath?: string;
+  mimeType?: string;
   storageError?: string;
   isQuotaOrLimitError?: boolean;
+  failed?: boolean;
 }
 
 export async function uploadTempMedia(
@@ -28,26 +101,41 @@ export async function uploadTempMedia(
   kind: 'audio' | 'image',
   mimeType: string
 ): Promise<UploadMediaResult> {
+  let targetBlob = blob;
+  let cleanMime = normalizeMimeType(mimeType, kind);
+
+  if (kind === 'image') {
+    const compressed = await compressImageIfNeeded(blob, cleanMime);
+    targetBlob = compressed.blob;
+    cleanMime = compressed.mimeType;
+  }
+
   const supabase = getSupabaseClient();
 
   if (isSupabaseConfigured && supabase) {
-    const ext = mimeType.includes('mp4')
+    const ext = cleanMime.includes('mp4') || cleanMime.includes('m4a')
       ? 'mp4'
-      : mimeType.includes('webm')
-        ? 'webm'
-        : mimeType.includes('png')
-          ? 'png'
-          : mimeType.includes('webp')
-            ? 'webp'
-            : kind === 'audio'
+      : cleanMime.includes('mpeg') || cleanMime.includes('mp3')
+        ? 'mp3'
+        : cleanMime.includes('wav')
+          ? 'wav'
+          : cleanMime.includes('ogg')
+            ? 'ogg'
+            : cleanMime.includes('webm')
               ? 'webm'
-              : 'jpg';
+              : cleanMime.includes('png')
+                ? 'png'
+                : cleanMime.includes('webp')
+                  ? 'webp'
+                  : kind === 'audio'
+                    ? 'webm'
+                    : 'jpg';
     const path = `${roomId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from(SUPABASE_MEDIA_BUCKET)
-      .upload(path, blob, {
-        contentType: mimeType,
+      .upload(path, targetBlob, {
+        contentType: cleanMime,
         upsert: false,
       });
 
@@ -56,7 +144,7 @@ export async function uploadTempMedia(
         .from(SUPABASE_MEDIA_BUCKET)
         .getPublicUrl(path);
       if (data?.publicUrl) {
-        return { url: data.publicUrl, storagePath: path };
+        return { url: data.publicUrl, storagePath: path, mimeType: cleanMime };
       }
     }
 
@@ -67,18 +155,29 @@ export async function uploadTempMedia(
       String(statusCode) === '413' ||
       /quota|limit|exceeded|payload|storage|billing|402|413/i.test(errMsg);
 
-    // 送信自体はフォールバックで試みるが、Supabase Storage エラーを呼び出し元へ通知する
-    const dataUrl = await blobToDataUrl(blob);
+    // 小さいファイルのみDataURLフォールバックを許可（大きいファイルはWebSocket上限で落ちるため明確に失敗させる）
+    if (targetBlob.size <= MAX_INLINE_DATAURL_BYTES) {
+      const dataUrl = await blobToDataUrl(targetBlob);
+      return {
+        url: dataUrl,
+        mimeType: cleanMime,
+        storageError: errMsg,
+        isQuotaOrLimitError: isQuota,
+      };
+    }
+
     return {
-      url: dataUrl,
+      url: '',
+      mimeType: cleanMime,
       storageError: errMsg,
       isQuotaOrLimitError: isQuota,
+      failed: true,
     };
   }
 
   // ローカルフォールバック: DataURL に変換（別タブ・別コンテキスト間でも再生・表示可能）
-  const dataUrl = await blobToDataUrl(blob);
-  return { url: dataUrl };
+  const dataUrl = await blobToDataUrl(targetBlob);
+  return { url: dataUrl, mimeType: cleanMime };
 }
 
 export async function cleanupRoomMedia(storagePaths: string[]): Promise<void> {

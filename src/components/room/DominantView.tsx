@@ -14,10 +14,13 @@ import {
   Lock,
   LogOut,
   MessageSquareHeart,
+  Mic,
+  Monitor,
   Music,
   Play,
   Radio,
   Repeat,
+  RotateCcw,
   Send,
   ShieldAlert,
   Skull,
@@ -25,6 +28,8 @@ import {
   Square,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -33,7 +38,7 @@ import { uploadTempMedia } from '@/lib/media';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaReceiverCard } from '@/components/room/MediaReceiverCard';
-import { PresetPackId, RoomState, RouletteItem, SoundboardClip } from '@/types/hypno';
+import { PresetPackId, RoleActivityState, RoomState, RouletteItem, SoundboardClip } from '@/types/hypno';
 
 interface DominantViewProps {
   roomId: string;
@@ -65,6 +70,7 @@ interface DominantViewProps {
   onRemoveSoundboardClip: (clipId: string) => void;
   onPlayRemoteAudio: (url: string, label: string, loop: boolean) => void;
   onStopRemoteAudio: () => void;
+  onUpdateActivity?: (patch: Partial<Omit<RoleActivityState, 'updatedAt'>>) => void;
   onCloseRoom: () => void;
 }
 
@@ -109,6 +115,7 @@ export function DominantView({
   onRemoveSoundboardClip,
   onPlayRemoteAudio,
   onStopRemoteAudio,
+  onUpdateActivity,
   onCloseRoom,
 }: DominantViewProps) {
   const [commandText, setCommandText] = useState('');
@@ -121,6 +128,22 @@ export function DominantView({
   const [repeatDuration, setRepeatDuration] = useState(20);
   const [clipLabel, setClipLabel] = useState('甘い吐息');
   const [uploadingClip, setUploadingClip] = useState(false);
+
+  // S側 ライブ音声録音ステート
+  const [domRecording, setDomRecording] = useState(false);
+  const [domRecordSec, setDomRecordSec] = useState(0);
+  const [domAudioUrl, setDomAudioUrl] = useState<string | null>(null);
+  const [domAudioBlob, setDomAudioBlob] = useState<Blob | null>(null);
+  const [domAudioMime, setDomAudioMime] = useState('audio/webm');
+  const [domVoiceError, setDomVoiceError] = useState<string | null>(null);
+  const [sendingDomVoice, setSendingDomVoice] = useState(false);
+  const domRecorderRef = useRef<MediaRecorder | null>(null);
+  const domStreamRef = useRef<MediaStream | null>(null);
+  const domChunksRef = useRef<Blob[]>([]);
+  const domTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const domRecordSecRef = useRef(0);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingActiveRef = useRef(false);
   const remainingSec = useRemainingSeconds(state.currentCommand?.expiresAt);
   const hasActiveCommand = Boolean(
     state.currentCommand && (remainingSec === null || remainingSec > 0)
@@ -270,9 +293,169 @@ export function DominantView({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!commandText.trim()) return;
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    if (typingActiveRef.current) {
+      typingActiveRef.current = false;
+      onUpdateActivity?.({ typing: false });
+    }
     onSendCommand(commandText.trim(), timerSec);
     setCommandText('');
   };
+
+  const handleCommandInputChange = (val: string) => {
+    setCommandText(val);
+    if (val.trim()) {
+      if (!typingActiveRef.current) {
+        typingActiveRef.current = true;
+        onUpdateActivity?.({ typing: true });
+      }
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = setTimeout(() => {
+        typingActiveRef.current = false;
+        onUpdateActivity?.({ typing: false });
+      }, 2500);
+    } else if (typingActiveRef.current) {
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      typingActiveRef.current = false;
+      onUpdateActivity?.({ typing: false });
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      if (domTimerRef.current) clearInterval(domTimerRef.current);
+      domStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const stopDomStream = () => {
+    if (domTimerRef.current) {
+      clearInterval(domTimerRef.current);
+      domTimerRef.current = null;
+    }
+    domStreamRef.current?.getTracks().forEach((t) => t.stop());
+    domStreamRef.current = null;
+  };
+
+  const startDomRecording = async () => {
+    setDomVoiceError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      setDomVoiceError('このブラウザはマイク録音に対応していません。');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      domStreamRef.current = stream;
+      const candidates = [
+        'audio/mp4',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+      ];
+      const picked =
+        typeof MediaRecorder !== 'undefined'
+          ? candidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+      const recorder = picked
+        ? new MediaRecorder(stream, { mimeType: picked })
+        : new MediaRecorder(stream);
+      const resolvedMime = recorder.mimeType || picked || 'audio/webm';
+      setDomAudioMime(resolvedMime);
+      domChunksRef.current = [];
+      domRecordSecRef.current = 0;
+      setDomRecordSec(0);
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          domChunksRef.current.push(e.data);
+        }
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(domChunksRef.current, { type: resolvedMime });
+        setDomRecording(false);
+        onUpdateActivity?.({ recording: false });
+        stopDomStream();
+        if (blob.size === 0) {
+          setDomVoiceError('音声が録音できませんでした。もう一度試してください。');
+          return;
+        }
+        if (domAudioUrl) URL.revokeObjectURL(domAudioUrl);
+        setDomAudioBlob(blob);
+        setDomAudioUrl(URL.createObjectURL(blob));
+      };
+
+      domRecorderRef.current = recorder;
+      recorder.start(250);
+      setDomRecording(true);
+      onUpdateActivity?.({ recording: true });
+
+      domTimerRef.current = setInterval(() => {
+        domRecordSecRef.current += 1;
+        setDomRecordSec(domRecordSecRef.current);
+        if (domRecordSecRef.current >= 30) {
+          recorder.stop();
+        }
+      }, 1000);
+    } catch (err) {
+      stopDomStream();
+      onUpdateActivity?.({ recording: false });
+      setDomVoiceError(
+        err instanceof Error && err.name === 'NotAllowedError'
+          ? 'マイク権限が拒否されました。ブラウザ設定から許可してください。'
+          : 'マイクを起動できませんでした。'
+      );
+    }
+  };
+
+  const stopDomRecording = () => {
+    if (
+      domRecorderRef.current &&
+      domRecorderRef.current.state !== 'inactive'
+    ) {
+      domRecorderRef.current.stop();
+    }
+  };
+
+  const resetDomVoice = () => {
+    if (domAudioUrl) URL.revokeObjectURL(domAudioUrl);
+    setDomAudioUrl(null);
+    setDomAudioBlob(null);
+    setDomRecordSec(0);
+    setDomVoiceError(null);
+  };
+
+  const sendDomVoiceToSubmissive = async (loop: boolean) => {
+    if (!domAudioBlob || sendingDomVoice) return;
+    setSendingDomVoice(true);
+    setDomVoiceError(null);
+    try {
+      const res = await uploadTempMedia(
+        roomId,
+        domAudioBlob,
+        'audio',
+        domAudioMime
+      );
+      if (res.failed || !res.url) {
+        setDomVoiceError(`音声の送信に失敗しました（${res.storageError || 'エラー'}）`);
+        return;
+      }
+      onPlayRemoteAudio(res.url, 'ご主人様の声', loop);
+    } catch {
+      setDomVoiceError('音声の送信に失敗しました。');
+    } finally {
+      setSendingDomVoice(false);
+    }
+  };
+
+  const isSubmissiveOnline = Boolean(
+    state.roles.M && state.peers.some((p) => p.peerId === state.roles.M)
+  );
+  const subActivity = state.activity.M;
+  const latestReaction = state.reactions[0] ?? null;
 
   const handleSoundboardFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -331,6 +514,147 @@ export function DominantView({
       {/* 限界ゲージ */}
       <LimitGauge value={state.limitGauge} />
 
+      {/* M側ライブモニター（相手が今どうなっているかをリアルタイム表示） */}
+      <div
+        data-testid="submissive-live-monitor"
+        className={`glass-panel rounded-2xl p-3.5 space-y-2.5 border ${
+          subActivity.holdingGiveUp
+            ? 'border-rose-500 shadow-[0_0_24px_rgba(244,63,94,0.45)]'
+            : 'border-purple-400/30'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Monitor className="w-4 h-4 text-[#FF4DA6]" />
+            <span className="text-xs font-black text-pink-200">
+              M側ライブモニター
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                isSubmissiveOnline
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                  : 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isSubmissiveOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
+                }`}
+              />
+              {isSubmissiveOnline ? '接続中' : 'オフライン'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                subActivity.muted
+                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                  : 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+              }`}
+            >
+              {subActivity.muted ? (
+                <>
+                  <VolumeX className="w-3 h-3" />
+                  M側消音中
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3 h-3" />
+                  M側音声ON
+                </>
+              )}
+            </span>
+            {subActivity.reducedMotion && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-cyan-400/40 bg-cyan-500/15 text-cyan-200">
+                低刺激ON
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* M側のリアルタイム行動・危険シグナル */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {subActivity.holdingGiveUp && (
+            <span
+              data-testid="m-holding-giveup-alert"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600/40 border border-rose-400 text-rose-100 font-black animate-pulse"
+            >
+              ⚠ ギブアップ長押し中！
+            </span>
+          )}
+          {subActivity.recording && (
+            <span
+              data-testid="m-recording-badge"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FF1E8A]/25 border border-[#FF1E8A]/60 text-pink-100 font-bold animate-pulse"
+            >
+              <Mic className="w-3.5 h-3.5 text-[#FF4DA6]" />
+              M側が声を録音中…
+            </span>
+          )}
+          {subActivity.typing && (
+            <span
+              data-testid="m-typing-badge"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-600/25 border border-purple-400/50 text-purple-100 font-bold"
+            >
+              ⌨️ M側が一言を入力中…
+            </span>
+          )}
+          {tranceRem && tranceRem > 0 && (
+            <span className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/45 text-cyan-100 font-bold">
+              🌀 トランス中 ({tranceRem}s)
+            </span>
+          )}
+          {state.obedienceCheck?.status === 'pending' && (
+            <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-100 font-bold">
+              ⚡ 服従チェック応答待ち
+            </span>
+          )}
+          {state.repeatChallenge?.status === 'pending' && (
+            <span className="px-2.5 py-1 rounded-lg bg-purple-500/25 border border-purple-400/50 text-purple-100 font-bold">
+              ⌨️ 強制復唱を入力中
+            </span>
+          )}
+          {state.holdGate.active && (
+            <span className="px-2.5 py-1 rounded-lg bg-[#FF1E8A]/20 border border-[#FF1E8A]/50 text-pink-100 font-bold">
+              🔒 おあずけ中 (おねだり {state.holdGate.beggedCount}回)
+            </span>
+          )}
+          {hasActiveCommand && state.currentCommand ? (
+            <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-white font-bold truncate max-w-full">
+              実行中: 「{state.currentCommand.text}」
+              {remainingSec !== null ? ` (${remainingSec}s)` : ''}
+            </span>
+          ) : (
+            !subActivity.holdingGiveUp &&
+            !subActivity.recording &&
+            !subActivity.typing &&
+            !state.holdGate.active &&
+            !(tranceRem && tranceRem > 0) && (
+              <span className="text-purple-300/70">
+                現在の状態：次の指示を待機中
+              </span>
+            )
+          )}
+        </div>
+
+        {latestReaction && (
+          <div className="rounded-lg bg-black/40 border border-white/10 px-3 py-1.5 text-[11px] text-purple-200/85 flex items-center justify-between gap-2">
+            <span className="truncate">
+              直近の反応：<strong className="text-white">{latestReaction.label}</strong>
+              {latestReaction.note ? ` 「${latestReaction.note}」` : ''}
+            </span>
+            <span className="font-mono text-[10px] text-purple-300/60 shrink-0">
+              {new Date(latestReaction.createdAt).toLocaleTimeString('ja-JP', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* 追い込み・調教コントロール */}
       <div className="glass-panel rounded-2xl p-3.5 space-y-2.5">
         <p className="text-xs font-bold text-pink-200 flex items-center gap-1.5">
@@ -387,19 +711,30 @@ export function DominantView({
 
         {/* 催眠トランス＆サブリミナル */}
         <div className="border-t border-white/10 pt-2.5 space-y-2">
-          <div className="flex flex-col sm:flex-row gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (tranceRem && tranceRem > 0) return;
+              onTriggerTrance(tranceText, 15);
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
             <input
               type="text"
               value={tranceText}
               onChange={(e) => setTranceText(e.target.value)}
-              placeholder="トランス中の催眠メッセージ"
+              placeholder="トランス中の催眠メッセージ（Enterで発動）"
               data-testid="trance-message-input"
               className="flex-1 rounded-lg bg-black/50 border border-purple-400/30 px-3 py-2 text-xs text-white placeholder:text-purple-300/40 focus:outline-none focus:border-[#FF1E8A]"
             />
             {tranceRem && tranceRem > 0 ? (
               <button
+                key="end-trance"
                 type="button"
-                onClick={onEndTrance}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onEndTrance();
+                }}
                 data-testid="end-trance-btn"
                 className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
@@ -408,8 +743,8 @@ export function DominantView({
               </button>
             ) : (
               <button
-                type="button"
-                onClick={() => onTriggerTrance(tranceText, 15)}
+                key="trigger-trance"
+                type="submit"
                 data-testid="trigger-trance-btn"
                 className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#9D00FF] to-[#FF1E8A] hover:brightness-110 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
@@ -417,7 +752,7 @@ export function DominantView({
                 催眠トランス発動 (15秒)
               </button>
             )}
-          </div>
+          </form>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] text-purple-300/80 flex items-center gap-1 mr-1">
@@ -443,7 +778,18 @@ export function DominantView({
         {/* 緊急服従チェック & BPMメトロノーム */}
         <div className="border-t border-white/10 pt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3">
           {/* 緊急服従チェック */}
-          <div className="rounded-xl bg-black/40 border border-purple-400/25 p-3 space-y-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (state.obedienceCheck?.status === 'pending') return;
+              onSendObedienceCheck(
+                checkPrompt.trim() || '今すぐ忠誠を示せ',
+                checkLabel.trim() || 'はい、ご主人様',
+                checkDuration
+              );
+            }}
+            className="rounded-xl bg-black/40 border border-purple-400/25 p-3 space-y-2"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-pink-200 flex items-center gap-1.5">
                 <AlertOctagon className="w-3.5 h-3.5 text-[#FF1E8A]" />
@@ -498,14 +844,7 @@ export function DominantView({
                 <option value={10}>10秒</option>
               </select>
               <button
-                type="button"
-                onClick={() =>
-                  onSendObedienceCheck(
-                    checkPrompt.trim() || '今すぐ忠誠を示せ',
-                    checkLabel.trim() || 'はい、ご主人様',
-                    checkDuration
-                  )
-                }
+                type="submit"
                 disabled={state.obedienceCheck?.status === 'pending'}
                 data-testid="send-obedience-btn"
                 className="flex-1 py-1.5 px-3 rounded-lg bg-[#FF1E8A] hover:bg-[#E0115F] disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
@@ -513,7 +852,7 @@ export function DominantView({
                 チェック送信
               </button>
             </div>
-          </div>
+          </form>
 
           {/* BPMリズム連動メトロノーム */}
           <div className="rounded-xl bg-black/40 border border-purple-400/25 p-3 space-y-2 flex flex-col justify-between">
@@ -650,7 +989,17 @@ export function DominantView({
         </div>
 
         {/* 思考上書き・強制復唱チャレンジ送信 */}
-        <div className="border-t border-white/10 pt-2.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (state.repeatChallenge?.status === 'pending') return;
+            onSendRepeatChallenge(
+              repeatPhrase.trim() || 'わたしはペットです',
+              repeatDuration
+            );
+          }}
+          className="border-t border-white/10 pt-2.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+        >
           <div className="flex items-center gap-1.5 text-xs font-bold text-purple-200 shrink-0">
             <Keyboard className="w-4 h-4 text-[#9D00FF]" />
             強制復唱:
@@ -677,7 +1026,7 @@ export function DominantView({
             type="text"
             value={repeatPhrase}
             onChange={(e) => setRepeatPhrase(e.target.value)}
-            placeholder="復唱させるフレーズ"
+            placeholder="復唱させるフレーズ（Enterで送信）"
             data-testid="repeat-phrase-input"
             className="flex-1 rounded-lg bg-black/60 border border-purple-400/30 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#FF1E8A]"
           />
@@ -694,21 +1043,15 @@ export function DominantView({
               <option value={30}>30秒</option>
             </select>
             <button
-              type="button"
+              type="submit"
               disabled={state.repeatChallenge?.status === 'pending'}
-              onClick={() =>
-                onSendRepeatChallenge(
-                  repeatPhrase.trim() || 'わたしはペットです',
-                  repeatDuration
-                )
-              }
               data-testid="send-repeat-btn"
               className="px-4 py-1.5 rounded-lg bg-[#9D00FF] hover:brightness-110 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
             >
               復唱させる
             </button>
           </div>
-        </div>
+        </form>
 
         {/* おあずけ承認ゲート & 4段階自動調教エスカレーション */}
         <div className="border-t border-white/10 pt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -842,6 +1185,88 @@ export function DominantView({
             )}
           </div>
 
+          {/* S側ライブ音声録音（生の声をM側へ届ける） */}
+          <div
+            data-testid="dominant-voice-recorder"
+            className="rounded-xl bg-black/45 border border-[#FF1E8A]/35 p-3 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-pink-200 flex items-center gap-1.5">
+                <Mic className="w-3.5 h-3.5 text-[#FF1E8A]" />
+                S側の生の声を録音してM側へ流す
+              </span>
+              {domRecording && (
+                <span className="text-[11px] font-mono font-bold text-rose-300 animate-pulse">
+                  録音中 {domRecordSec}s / 30s
+                </span>
+              )}
+            </div>
+
+            {domVoiceError && (
+              <p className="text-xs text-rose-300">{domVoiceError}</p>
+            )}
+
+            {!domAudioUrl ? (
+              <div className="flex items-center gap-2">
+                {!domRecording ? (
+                  <button
+                    type="button"
+                    onClick={startDomRecording}
+                    data-testid="dom-start-record-btn"
+                    className="w-full py-2 px-3 rounded-lg bg-[#FF1E8A]/25 hover:bg-[#FF1E8A]/40 border border-[#FF1E8A]/60 text-pink-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Mic className="w-3.5 h-3.5 text-[#FF4DA6]" />
+                    声を録音する（囁き・音声指示）
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={stopDomRecording}
+                    data-testid="dom-stop-record-btn"
+                    className="w-full py-2 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 animate-pulse cursor-pointer"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    録音停止 ({domRecordSec}s)
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2" data-testid="dom-audio-preview-box">
+                <audio controls src={domAudioUrl} className="w-full h-8" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={resetDomVoice}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-purple-200 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    録り直す
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sendingDomVoice}
+                    onClick={() => sendDomVoiceToSubmissive(false)}
+                    data-testid="dom-play-voice-once-btn"
+                    className="flex-1 py-1.5 px-3 rounded-lg bg-[#FF1E8A] hover:bg-[#E0115F] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    {sendingDomVoice ? '送信中…' : 'M側で1回流す'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sendingDomVoice}
+                    onClick={() => sendDomVoiceToSubmissive(true)}
+                    data-testid="dom-play-voice-loop-btn"
+                    className="flex-1 py-1.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Repeat className="w-3.5 h-3.5" />
+                    M側でループ再生
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* カスタム音声サウンドボード */}
           <div className="rounded-xl bg-black/45 border border-purple-400/25 p-3 space-y-2">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
@@ -957,8 +1382,8 @@ export function DominantView({
             id="command-input"
             type="text"
             value={commandText}
-            onChange={(e) => setCommandText(e.target.value)}
-            placeholder="例：そのまま30秒間じっと我慢して…"
+            onChange={(e) => handleCommandInputChange(e.target.value)}
+            placeholder="例：そのまま30秒間じっと我慢して…（Enterで送信）"
             data-testid="command-input"
             className="flex-1 rounded-xl bg-black/60 border border-[#FF1E8A]/35 px-4 py-3 text-sm text-white placeholder:text-purple-300/40 focus:outline-none focus:border-[#FF1E8A]"
           />

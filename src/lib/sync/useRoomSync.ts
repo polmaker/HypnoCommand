@@ -17,6 +17,7 @@ import {
   ReactionItem,
   RemoteAudioTrigger,
   Role,
+  RoleActivityState,
   RoomState,
   RouletteItem,
   SoundboardClip,
@@ -764,6 +765,18 @@ export function useRoomSync(
     sendPacket({ type: 'SET_REMOTE_AUDIO', trigger: null });
   }, [sendPacket]);
 
+  const updateActivity = useCallback(
+    (role: Role, patch: Partial<Omit<RoleActivityState, 'updatedAt'>>) => {
+      sendPacket({
+        type: 'UPDATE_ACTIVITY',
+        role,
+        patch,
+        updatedAt: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
   const myRole: Role | null =
     state.roles.S === peerId ? 'S' : state.roles.M === peerId ? 'M' : null;
 
@@ -811,5 +824,6 @@ export function useRoomSync(
     removeSoundboardClip,
     playRemoteAudio,
     stopRemoteAudio,
+    updateActivity,
   };
 }

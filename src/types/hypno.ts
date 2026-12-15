@@ -97,6 +97,15 @@ export interface BellTrigger {
   triggeredAt: number;
 }
 
+export interface RoleActivityState {
+  typing: boolean;
+  recording: boolean;
+  holdingGiveUp?: boolean;
+  muted?: boolean;
+  reducedMotion?: boolean;
+  updatedAt: number | null;
+}
+
 export type SupabaseErrorKind =
   | 'quota_exceeded'
   | 'project_paused'
@@ -209,6 +218,10 @@ export interface RoomState {
   soundboard: SoundboardClip[];
   remoteAudio: RemoteAudioTrigger | null;
   lastBell: BellTrigger | null;
+  activity: {
+    S: RoleActivityState;
+    M: RoleActivityState;
+  };
   stats: SessionStats;
   /** 演出トリガー用のタイムスタンプ/ID */
   lastFlashAt: number | null;
@@ -258,4 +271,10 @@ export type SyncEvent =
   | { type: 'TRIGGER_BELL'; bell: BellTrigger }
   | { type: 'ADD_SOUNDBOARD_CLIP'; clip: SoundboardClip }
   | { type: 'REMOVE_SOUNDBOARD_CLIP'; clipId: string }
-  | { type: 'SET_REMOTE_AUDIO'; trigger: RemoteAudioTrigger | null };
+  | { type: 'SET_REMOTE_AUDIO'; trigger: RemoteAudioTrigger | null }
+  | {
+      type: 'UPDATE_ACTIVITY';
+      role: Role;
+      patch: Partial<Omit<RoleActivityState, 'updatedAt'>>;
+      updatedAt: number;
+    };

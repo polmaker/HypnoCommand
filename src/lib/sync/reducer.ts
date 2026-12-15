@@ -64,6 +64,17 @@ export function createInitialRoomState(roomId: string): RoomState {
     soundboard: [],
     remoteAudio: null,
     lastBell: null,
+    activity: {
+      S: { typing: false, recording: false, updatedAt: null },
+      M: {
+        typing: false,
+        recording: false,
+        holdingGiveUp: false,
+        muted: false,
+        reducedMotion: false,
+        updatedAt: null,
+      },
+    },
     stats: {
       startedAt: null,
       endedAt: null,
@@ -194,6 +205,17 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         },
         remoteAudio: null,
         lastBell: null,
+        activity: {
+          S: { typing: false, recording: false, updatedAt: null },
+          M: {
+            typing: false,
+            recording: false,
+            holdingGiveUp: false,
+            muted: false,
+            reducedMotion: false,
+            updatedAt: null,
+          },
+        },
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -404,6 +426,17 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         },
         remoteAudio: null,
         lastBell: null,
+        activity: {
+          S: { typing: false, recording: false, updatedAt: null },
+          M: {
+            typing: false,
+            recording: false,
+            holdingGiveUp: false,
+            muted: false,
+            reducedMotion: false,
+            updatedAt: null,
+          },
+        },
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -739,6 +772,20 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
       return {
         ...state,
         remoteAudio: event.trigger,
+      };
+    }
+
+    case 'UPDATE_ACTIVITY': {
+      return {
+        ...state,
+        activity: {
+          ...state.activity,
+          [event.role]: {
+            ...state.activity[event.role],
+            ...event.patch,
+            updatedAt: event.updatedAt,
+          },
+        },
       };
     }
 

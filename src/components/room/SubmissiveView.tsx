@@ -7,10 +7,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Eye,
   Headphones,
   HeartHandshake,
   Lock,
   MessageSquarePlus,
+  Mic,
   Send,
   Sparkles,
   Speaker,
@@ -26,7 +28,7 @@ import { triggerSafeVibrate, useImmersiveLock } from '@/lib/useImmersiveLock';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaRecorderPanel } from '@/components/room/MediaRecorderPanel';
-import { MediaItem, ReactionPreset, RoomState, SyncErrorInfo } from '@/types/hypno';
+import { MediaItem, ReactionPreset, RoleActivityState, RoomState, SyncErrorInfo } from '@/types/hypno';
 
 interface SubmissiveViewProps {
   roomId: string;
@@ -43,6 +45,7 @@ interface SubmissiveViewProps {
   onStorageError?: (err: SyncErrorInfo) => void;
   onCompleteCommand?: (commandId: string) => void;
   onBegHoldGate?: () => void;
+  onUpdateActivity?: (patch: Partial<Omit<RoleActivityState, 'updatedAt'>>) => void;
   onGiveUp: () => void;
 }
 
@@ -58,6 +61,7 @@ export function SubmissiveView({
   onStorageError,
   onCompleteCommand,
   onBegHoldGate,
+  onUpdateActivity,
   onGiveUp,
 }: SubmissiveViewProps) {
   const [note, setNote] = useState('');
@@ -83,6 +87,8 @@ export function SubmissiveView({
   const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const holdStartRef = useRef<number>(0);
   const gaveUpRef = useRef(false);
+  const noteTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteTypingActiveRef = useRef(false);
 
   const expiresAt = state.currentCommand?.expiresAt;
   const hasActiveLock = Boolean(
@@ -275,6 +281,7 @@ export function SubmissiveView({
     const next = !muted;
     soundEngine.setMuted(next);
     setMuted(next);
+    onUpdateActivity?.({ muted: next });
   };
 
   const toggleOutputMode = () => {
@@ -287,12 +294,14 @@ export function SubmissiveView({
   useEffect(() => {
     return () => {
       if (holdTimerRef.current) clearInterval(holdTimerRef.current);
+      if (noteTypingTimerRef.current) clearTimeout(noteTypingTimerRef.current);
     };
   }, []);
 
   const startHold = () => {
     if (gaveUpRef.current || isGiveUpLocked) return;
     setIsHolding(true);
+    onUpdateActivity?.({ holdingGiveUp: true });
     holdStartRef.current = Date.now();
     setHoldProgress(0);
 
@@ -306,6 +315,7 @@ export function SubmissiveView({
         holdTimerRef.current = null;
         gaveUpRef.current = true;
         setIsHolding(false);
+        onUpdateActivity?.({ holdingGiveUp: false });
         onGiveUp();
       }
     }, 40);
@@ -316,9 +326,53 @@ export function SubmissiveView({
       clearInterval(holdTimerRef.current);
       holdTimerRef.current = null;
     }
+    if (isHolding) {
+      onUpdateActivity?.({ holdingGiveUp: false });
+    }
     setIsHolding(false);
     setHoldProgress(0);
   };
+
+  const handleNoteChange = (val: string) => {
+    setNote(val);
+    if (val.trim()) {
+      if (!noteTypingActiveRef.current) {
+        noteTypingActiveRef.current = true;
+        onUpdateActivity?.({ typing: true });
+      }
+      if (noteTypingTimerRef.current) clearTimeout(noteTypingTimerRef.current);
+      noteTypingTimerRef.current = setTimeout(() => {
+        noteTypingActiveRef.current = false;
+        onUpdateActivity?.({ typing: false });
+      }, 2500);
+    } else if (noteTypingActiveRef.current) {
+      if (noteTypingTimerRef.current) clearTimeout(noteTypingTimerRef.current);
+      noteTypingActiveRef.current = false;
+      onUpdateActivity?.({ typing: false });
+    }
+  };
+
+  const handleSubmitNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!note.trim() || isReactionLocked) return;
+    soundEngine.unlock();
+    triggerSafeVibrate(20);
+    if (noteTypingTimerRef.current) clearTimeout(noteTypingTimerRef.current);
+    if (noteTypingActiveRef.current) {
+      noteTypingActiveRef.current = false;
+      onUpdateActivity?.({ typing: false });
+    }
+    const text = note.trim();
+    onSendReaction('一言報告', 'shaken', 8, text);
+    setNote('');
+    setSentFeedback(text);
+    setTimeout(() => setSentFeedback(null), 1600);
+  };
+
+  const isDominantOnline = Boolean(
+    state.roles.S && state.peers.some((p) => p.peerId === state.roles.S)
+  );
+  const domActivity = state.activity.S;
 
   const handleTapReaction = (preset: ReactionPreset, displayLabel: string) => {
     soundEngine.unlock();
@@ -397,7 +451,10 @@ export function SubmissiveView({
           {onToggleReducedMotion && (
             <button
               type="button"
-              onClick={onToggleReducedMotion}
+              onClick={() => {
+                onToggleReducedMotion();
+                onUpdateActivity?.({ reducedMotion: !reducedMotion });
+              }}
               data-testid="toggle-reduced-motion-btn"
               className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
                 reducedMotion
@@ -473,6 +530,56 @@ export function SubmissiveView({
           音声が一時停止しました — タップして再開
         </button>
       )}
+
+      {/* ご主人様（S）の生気・リアルタイム気配バー */}
+      <div
+        data-testid="dominant-presence-bar"
+        className={`rounded-xl px-3.5 py-2 border flex items-center justify-between gap-2 text-xs transition ${
+          domActivity.recording
+            ? 'bg-[#FF1E8A]/20 border-[#FF1E8A] text-pink-100 shadow-[0_0_18px_rgba(255,30,138,0.4)]'
+            : domActivity.typing
+              ? 'bg-purple-600/20 border-purple-400/60 text-purple-100'
+              : 'bg-black/45 border-white/10 text-purple-200/85'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {domActivity.recording ? (
+            <>
+              <Mic className="w-3.5 h-3.5 text-[#FF4DA6] animate-pulse shrink-0" />
+              <span className="font-bold truncate">
+                ご主人様があなたへ声を吹き込んでいます…
+              </span>
+            </>
+          ) : domActivity.typing ? (
+            <>
+              <Sparkles className="w-3.5 h-3.5 text-[#FF4DA6] animate-pulse shrink-0" />
+              <span className="font-bold truncate">
+                ご主人様が命令を打っています…
+              </span>
+            </>
+          ) : isDominantOnline ? (
+            <>
+              <Eye className="w-3.5 h-3.5 text-[#FF4DA6] shrink-0" />
+              <span className="font-medium truncate">
+                ご主人様があなたを見ています
+              </span>
+            </>
+          ) : (
+            <span className="text-purple-300/60 truncate">
+              ご主人様の接続を待っています…
+            </span>
+          )}
+        </div>
+        <span
+          className={`w-2 h-2 rounded-full shrink-0 ${
+            domActivity.recording
+              ? 'bg-rose-400 animate-ping'
+              : isDominantOnline
+                ? 'bg-[#FF1E8A] animate-pulse'
+                : 'bg-slate-500'
+          }`}
+        />
+      </div>
 
       {/* 限界ゲージ */}
       <LimitGauge value={state.limitGauge} compact />
@@ -741,32 +848,31 @@ export function SubmissiveView({
           })}
         </div>
 
-        {/* 任意の一言メモ */}
-        <div className="flex items-center gap-2 pt-1">
+        {/* 任意の一言メモ（Enterで送信可能） */}
+        <form onSubmit={handleSubmitNote} className="flex items-center gap-2 pt-1">
           <MessageSquarePlus className="w-4 h-4 text-purple-300/70 shrink-0" />
           <input
             type="text"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            disabled={isReactionLocked}
+            onChange={(e) => handleNoteChange(e.target.value)}
             maxLength={60}
-            placeholder="短い一言を添えてリアクション（任意）"
+            placeholder="短い一言を入力（Enterで即送信）"
             data-testid="reaction-note-input"
-            className="flex-1 rounded-lg bg-black/50 border border-purple-400/30 px-3 py-2 text-xs text-white placeholder:text-purple-300/40 focus:outline-none focus:border-[#FF1E8A]"
+            className="flex-1 rounded-lg bg-black/50 border border-purple-400/30 px-3 py-2 text-xs text-white placeholder:text-purple-300/40 focus:outline-none focus:border-[#FF1E8A] disabled:opacity-40"
           />
           {note.trim() && (
             <button
-              type="button"
-              onClick={() => {
-                onSendReaction('一言報告', 'shaken', 8, note);
-                setNote('');
-              }}
-              className="p-2 rounded-lg bg-[#FF1E8A] text-white cursor-pointer"
+              type="submit"
+              disabled={isReactionLocked}
+              data-testid="send-note-btn"
+              className="p-2 rounded-lg bg-[#FF1E8A] text-white cursor-pointer disabled:opacity-40"
               aria-label="一言を送信"
             >
               <Send className="w-3.5 h-3.5" />
             </button>
           )}
-        </div>
+        </form>
       </div>
 
       {/* 音声録音・写真送信パネル */}
@@ -774,6 +880,7 @@ export function SubmissiveView({
         roomId={roomId}
         onSendMedia={onSendMedia}
         onStorageError={onStorageError}
+        onRecordingChange={(rec) => onUpdateActivity?.({ recording: rec })}
       />
 
       {/* 画面下部固定：長押しギブアップボタン */}

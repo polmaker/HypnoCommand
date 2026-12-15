@@ -73,6 +73,7 @@ function RoomContent() {
     removeSoundboardClip,
     playRemoteAudio,
     stopRemoteAudio,
+    updateActivity,
   } = useRoomSync(roomId, {
     isHost,
     onRoomClosed: () => {
@@ -174,6 +175,7 @@ function RoomContent() {
           onRemoveSoundboardClip={removeSoundboardClip}
           onPlayRemoteAudio={playRemoteAudio}
           onStopRemoteAudio={stopRemoteAudio}
+          onUpdateActivity={(patch) => updateActivity('S', patch)}
           onCloseRoom={closeRoom}
         />
       )}
@@ -209,6 +211,7 @@ function RoomContent() {
             onStorageError={reportSyncError}
             onCompleteCommand={(commandId) => clearCommand(commandId, 'M')}
             onBegHoldGate={begHoldGate}
+            onUpdateActivity={(patch) => updateActivity('M', patch)}
             onGiveUp={giveUp}
           />
         </>

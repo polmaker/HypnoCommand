@@ -68,10 +68,13 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await hostPage.setViewportSize({ width: 1280, height: 800 });
 
       // 3. 指示側からのテキスト指示（タイマーなし完了→5秒タイマー自動消去→S側クリア→30秒指示）
-      // 3-a: タイマーなし指示はM側の「完了した」ボタンで消去でき、S側へ通知されること
-      await hostPage.getByTestId('command-input').fill('深呼吸を3回して');
+      // 3-a: タイマーなし指示をEnterで送信→S側入力中気配→M側の「完了した」ボタンで消去＆S側へ通知
       await hostPage.getByTestId('command-timer-select').selectOption('0');
-      await hostPage.getByTestId('send-command-btn').click();
+      await hostPage.getByTestId('command-input').fill('深呼吸を3回して');
+      await expect(guestPage.getByTestId('dominant-presence-bar')).toContainText(
+        '命令を打っています'
+      );
+      await hostPage.getByTestId('command-input').press('Enter');
       await expect(guestPage.getByTestId('current-command-text')).toHaveText(
         '深呼吸を3回して'
       );
@@ -273,6 +276,14 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await hostPage.getByTestId('toggle-escalation-btn').click();
       await expect(guestPage.getByTestId('escalation-stage-badge')).toBeHidden();
 
+      // M側の一言メモをEnterで送信＋S側ライブモニターに入力中が表示されること
+      await guestPage.getByTestId('reaction-note-input').fill('エンター送信テスト');
+      await expect(hostPage.getByTestId('m-typing-badge')).toBeVisible();
+      await guestPage.getByTestId('reaction-note-input').press('Enter');
+      await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
+        'エンター送信テスト'
+      );
+
       await guestPage.getByTestId('reaction-note-input').fill('ドキドキしてる…');
       await expect(guestPage.getByTestId('reaction-btn-react-shaken-1')).toContainText(
         'からだ、あつい…'
@@ -287,15 +298,32 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       );
 
       // 6. 音声録音・写真送信UIの動作確認
-      // 6-a: 音声録音（フェイクストリームで1秒録音→停止→送信）
+      // 6-a: M側音声録音（S側ライブモニターに録音中表示→停止→送信）
       await guestPage.getByTestId('start-record-btn').click();
       await expect(guestPage.getByTestId('stop-record-btn')).toBeVisible();
+      await expect(hostPage.getByTestId('m-recording-badge')).toBeVisible();
       await guestPage.waitForTimeout(1100);
       await guestPage.getByTestId('stop-record-btn').click();
 
       await expect(guestPage.getByTestId('audio-preview-box')).toBeVisible();
       await guestPage.getByTestId('send-audio-btn').click();
       await expect(hostPage.getByTestId('received-audio-card')).toBeVisible();
+
+      // 6-a1. S側の生の声を録音してM側へ流す（M側にS録音中の気配→ご主人様の声再生）
+      await hostPage.getByTestId('dom-start-record-btn').click();
+      await expect(hostPage.getByTestId('dom-stop-record-btn')).toBeVisible();
+      await expect(guestPage.getByTestId('dominant-presence-bar')).toContainText(
+        '声を吹き込んでいます'
+      );
+      await hostPage.waitForTimeout(1100);
+      await hostPage.getByTestId('dom-stop-record-btn').click();
+      await expect(hostPage.getByTestId('dom-audio-preview-box')).toBeVisible();
+      await hostPage.getByTestId('dom-play-voice-once-btn').click();
+      await expect(guestPage.getByTestId('remote-audio-indicator')).toContainText(
+        'ご主人様の声'
+      );
+      await hostPage.getByTestId('stop-remote-audio-btn').click();
+      await expect(guestPage.getByTestId('remote-audio-indicator')).toBeHidden();
 
       // 6-a2. C案: M側送信ボイスのエコー送り返し（ループ再生＆停止）＋ 鐘の音 ＋ A案: サウンドボード
       await hostPage.getByTestId('echo-loop-btn').click();
