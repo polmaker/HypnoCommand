@@ -1,0 +1,150 @@
+'use client';
+
+import React, { Suspense, useEffect, useRef } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { HypnoBackground } from '@/components/hypno/HypnoBackground';
+import { FlashOverlay } from '@/components/hypno/FlashOverlay';
+import { WaitingLobby } from '@/components/room/WaitingLobby';
+import { DominantView } from '@/components/room/DominantView';
+import { SubmissiveView } from '@/components/room/SubmissiveView';
+import { ResultScreen } from '@/components/room/ResultScreen';
+import { useRoomSync } from '@/lib/sync/useRoomSync';
+import { triggerHaptic } from '@/lib/media';
+
+function RoomContent() {
+  const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+
+  const roomId = params?.id || 'default-room';
+  const isHost = searchParams.get('host') === '1';
+
+  const {
+    peerId,
+    myRole,
+    state,
+    connected,
+    syncMode,
+    selectRole,
+    startGame,
+    sendCommand,
+    updateRouletteItems,
+    spinRoulette,
+    sendReaction,
+    sendMedia,
+    giveUp,
+    restartGame,
+    closeRoom,
+  } = useRoomSync(roomId, {
+    isHost,
+    onRoomClosed: () => {
+      router.push('/');
+    },
+  });
+
+  const prevFlashRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (state.lastFlashAt && state.lastFlashAt !== prevFlashRef.current) {
+      prevFlashRef.current = state.lastFlashAt;
+      if (state.phase === 'result') {
+        triggerHaptic([120, 60, 180]);
+      } else {
+        triggerHaptic([50, 30, 70]);
+      }
+    }
+  }, [state.lastFlashAt, state.phase]);
+
+  const isFocusCommand = Boolean(
+    state.currentCommand?.text.includes('目隠し') ||
+      state.currentCommand?.text.includes('視線')
+  );
+
+  return (
+    <main className="relative min-h-dvh w-full overflow-x-hidden">
+      <HypnoBackground
+        intensity={state.limitGauge}
+        focusMode={state.phase === 'playing' && isFocusCommand}
+      />
+      <FlashOverlay
+        triggerAt={state.lastFlashAt}
+        variant={state.phase === 'result' ? 'gameover' : 'command'}
+      />
+
+      {state.phase === 'waiting' && (
+        <WaitingLobby
+          roomId={roomId}
+          peerId={peerId}
+          myRole={myRole}
+          state={state}
+          connected={connected}
+          syncMode={syncMode}
+          onSelectRole={selectRole}
+          onStartGame={startGame}
+        />
+      )}
+
+      {state.phase === 'playing' && myRole === 'S' && (
+        <DominantView
+          state={state}
+          onSendCommand={sendCommand}
+          onSpinRoulette={spinRoulette}
+          onUpdateRouletteItems={updateRouletteItems}
+          onCloseRoom={closeRoom}
+        />
+      )}
+
+      {state.phase === 'playing' && myRole === 'M' && (
+        <SubmissiveView
+          roomId={roomId}
+          state={state}
+          onSendReaction={sendReaction}
+          onSendMedia={sendMedia}
+          onGiveUp={giveUp}
+        />
+      )}
+
+      {state.phase === 'playing' && !myRole && (
+        <div className="relative z-10 min-h-dvh flex flex-col items-center justify-center px-4 text-center gap-4">
+          <div className="glass-panel rounded-2xl p-6 max-w-sm space-y-3">
+            <h2 className="text-lg font-bold text-white">
+              ゲームがすでに進行中です
+            </h2>
+            <p className="text-xs text-purple-200/80">
+              このルームはすでに2人の役割が決定して開始されています。トップページから新しい部屋を作成してください。
+            </p>
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="w-full py-2.5 rounded-xl bg-[#FF1E8A] text-white text-sm font-bold cursor-pointer"
+            >
+              トップへ戻る
+            </button>
+          </div>
+        </div>
+      )}
+
+      {state.phase === 'result' && (
+        <ResultScreen
+          myRole={myRole}
+          state={state}
+          onRestart={restartGame}
+          onCloseRoom={closeRoom}
+        />
+      )}
+    </main>
+  );
+}
+
+export default function RoomPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-dvh flex items-center justify-center bg-[#0A0510] text-pink-300 text-sm">
+          ルームへ接続中…
+        </div>
+      }
+    >
+      <RoomContent />
+    </Suspense>
+  );
+}

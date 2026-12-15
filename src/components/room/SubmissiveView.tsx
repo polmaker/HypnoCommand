@@ -1,0 +1,299 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  AlertTriangle,
+  Clock,
+  HeartHandshake,
+  MessageSquarePlus,
+  Send,
+  Sparkles,
+} from 'lucide-react';
+import { REACTION_PRESETS } from '@/constants/presets';
+import { LimitGauge } from '@/components/hypno/LimitGauge';
+import { RouletteWheel } from '@/components/hypno/RouletteWheel';
+import { MediaRecorderPanel } from '@/components/room/MediaRecorderPanel';
+import { MediaItem, ReactionPreset, RoomState } from '@/types/hypno';
+
+interface SubmissiveViewProps {
+  roomId: string;
+  state: RoomState;
+  onSendReaction: (
+    label: string,
+    level: ReactionPreset['level'],
+    gaugeDelta: number,
+    note?: string
+  ) => void;
+  onSendMedia: (media: Omit<MediaItem, 'id' | 'createdAt'>) => void;
+  onGiveUp: () => void;
+}
+
+const HOLD_DURATION_MS = 2000;
+
+export function SubmissiveView({
+  roomId,
+  state,
+  onSendReaction,
+  onSendMedia,
+  onGiveUp,
+}: SubmissiveViewProps) {
+  const [note, setNote] = useState('');
+  const [now, setNow] = useState<number>(() => Date.now());
+  const [sentFeedback, setSentFeedback] = useState<string | null>(null);
+
+  // 長押しギブアップ用ステート
+  const [holdProgress, setHoldProgress] = useState(0);
+  const [isHolding, setIsHolding] = useState(false);
+  const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const holdStartRef = useRef<number>(0);
+  const gaveUpRef = useRef(false);
+
+  const expiresAt = state.currentCommand?.expiresAt;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, 250);
+    return () => clearInterval(id);
+  }, [expiresAt]);
+
+  const remainingSec = expiresAt
+    ? Math.max(0, Math.ceil((expiresAt - now) / 1000))
+    : null;
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) clearInterval(holdTimerRef.current);
+    };
+  }, []);
+
+  const startHold = () => {
+    if (gaveUpRef.current) return;
+    setIsHolding(true);
+    holdStartRef.current = Date.now();
+    setHoldProgress(0);
+
+    if (holdTimerRef.current) clearInterval(holdTimerRef.current);
+    holdTimerRef.current = setInterval(() => {
+      const elapsed = Date.now() - holdStartRef.current;
+      const pct = Math.min(100, (elapsed / HOLD_DURATION_MS) * 100);
+      setHoldProgress(pct);
+      if (elapsed >= HOLD_DURATION_MS) {
+        if (holdTimerRef.current) clearInterval(holdTimerRef.current);
+        holdTimerRef.current = null;
+        gaveUpRef.current = true;
+        setIsHolding(false);
+        onGiveUp();
+      }
+    }, 40);
+  };
+
+  const cancelHold = () => {
+    if (holdTimerRef.current) {
+      clearInterval(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setIsHolding(false);
+    setHoldProgress(0);
+  };
+
+  const handleTapReaction = (preset: ReactionPreset) => {
+    onSendReaction(preset.label, preset.level, preset.gaugeDelta, note);
+    setNote('');
+    setSentFeedback(preset.label);
+    setTimeout(() => setSentFeedback(null), 1600);
+  };
+
+  return (
+    <div
+      className="relative z-10 w-full max-w-xl mx-auto px-4 py-4 pb-28 space-y-4"
+      data-testid="submissive-view"
+    >
+      {/* ヘッダー */}
+      <header className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="p-2 rounded-xl bg-[#9D00FF]/25 border border-[#9D00FF]/50 text-purple-200">
+            <HeartHandshake className="w-5 h-5" />
+          </span>
+          <div>
+            <h1 className="text-base sm:text-lg font-black text-white neon-text">
+              される側（M）
+            </h1>
+            <p className="text-xs text-purple-300/75">
+              指示に従い、今の状態を報告してください
+            </p>
+          </div>
+        </div>
+      </header>
+
+      {/* 限界ゲージ */}
+      <LimitGauge value={state.limitGauge} compact />
+
+      {/* ルーレット回転中は同期ホイールを大きく表示 */}
+      <AnimatePresence>
+        {state.rouletteSpin.isSpinning && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.94 }}
+            data-testid="submissive-roulette-sync"
+          >
+            <RouletteWheel
+              items={state.rouletteItems}
+              spinState={state.rouletteSpin}
+              editable={false}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 現在の指示カード */}
+      <motion.div
+        key={state.currentCommand?.id ?? 'waiting-cmd'}
+        initial={{ opacity: 0.6, scale: 0.98 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="glass-panel neon-glow rounded-2xl p-5 text-center space-y-3"
+        data-testid="current-command-card"
+      >
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF1E8A]/15 border border-[#FF1E8A]/40 text-xs font-bold text-[#FF4DA6]">
+          <Sparkles className="w-3.5 h-3.5" />
+          {state.currentCommand?.source === 'roulette'
+            ? 'ルーレット命令'
+            : '現在の命令'}
+        </div>
+
+        {state.currentCommand ? (
+          <>
+            <p
+              className="text-xl sm:text-2xl font-black text-white leading-snug neon-text"
+              data-testid="current-command-text"
+            >
+              {state.currentCommand.text}
+            </p>
+            {state.currentCommand.description && (
+              <p className="text-xs sm:text-sm text-purple-200/80">
+                {state.currentCommand.description}
+              </p>
+            )}
+            {remainingSec !== null && (
+              <div
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-black/60 border border-[#FF1E8A]/40 mt-1"
+                data-testid="command-countdown"
+              >
+                <Clock
+                  className={`w-4 h-4 ${
+                    remainingSec <= 5 && remainingSec > 0
+                      ? 'text-rose-400 animate-ping'
+                      : 'text-[#FF1E8A]'
+                  }`}
+                />
+                <span className="font-mono text-2xl font-black text-white">
+                  {remainingSec > 0 ? `${remainingSec}s` : '時間終了'}
+                </span>
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-purple-300/75 py-4">
+            指示する側からの最初の命令を待っています…
+          </p>
+        )}
+      </motion.div>
+
+      {/* クイック・リアクション選択肢 */}
+      <div className="glass-panel rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs sm:text-sm font-bold text-pink-200 uppercase tracking-wider">
+            クイック・リアクション
+          </h2>
+          {sentFeedback && (
+            <span className="text-xs font-bold text-emerald-300">
+              「{sentFeedback}」を送信！
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {REACTION_PRESETS.map((preset) => {
+            const toneClass =
+              preset.level === 'limit'
+                ? 'border-rose-500/45 bg-rose-500/15 hover:bg-rose-500/30 text-rose-100'
+                : preset.level === 'shaken'
+                  ? 'border-[#FF1E8A]/45 bg-[#FF1E8A]/15 hover:bg-[#FF1E8A]/30 text-pink-100'
+                  : 'border-purple-400/40 bg-purple-600/15 hover:bg-purple-600/30 text-purple-100';
+
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleTapReaction(preset)}
+                data-testid={`reaction-btn-${preset.id}`}
+                className={`rounded-xl border px-3 py-3 text-xs sm:text-sm font-bold transition active:scale-[0.97] cursor-pointer ${toneClass}`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 任意の一言メモ */}
+        <div className="flex items-center gap-2 pt-1">
+          <MessageSquarePlus className="w-4 h-4 text-purple-300/70 shrink-0" />
+          <input
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={60}
+            placeholder="短い一言を添えてリアクション（任意）"
+            data-testid="reaction-note-input"
+            className="flex-1 rounded-lg bg-black/50 border border-purple-400/30 px-3 py-2 text-xs text-white placeholder:text-purple-300/40 focus:outline-none focus:border-[#FF1E8A]"
+          />
+          {note.trim() && (
+            <button
+              type="button"
+              onClick={() => {
+                onSendReaction('一言報告', 'shaken', 8, note);
+                setNote('');
+              }}
+              className="p-2 rounded-lg bg-[#FF1E8A] text-white cursor-pointer"
+              aria-label="一言を送信"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 音声録音・写真送信パネル */}
+      <MediaRecorderPanel roomId={roomId} onSendMedia={onSendMedia} />
+
+      {/* 画面下部固定：長押しギブアップボタン */}
+      <div className="fixed bottom-0 inset-x-0 z-30 p-3 bg-gradient-to-t from-[#0A0510] via-[#0A0510]/95 to-transparent">
+        <div className="max-w-xl mx-auto">
+          <button
+            type="button"
+            onPointerDown={startHold}
+            onPointerUp={cancelHold}
+            onPointerLeave={cancelHold}
+            onPointerCancel={cancelHold}
+            data-testid="giveup-hold-btn"
+            className="relative w-full overflow-hidden rounded-2xl border-2 border-rose-500/70 bg-rose-950/70 py-3.5 px-5 text-white font-black text-sm sm:text-base shadow-[0_0_24px_rgba(244,63,94,0.35)] select-none cursor-pointer active:scale-[0.99]"
+          >
+            {/* プログレスバー背景 */}
+            <div
+              className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#FF1E8A] to-rose-600 transition-none"
+              style={{ width: `${holdProgress}%` }}
+            />
+            <span className="relative z-10 flex items-center justify-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-rose-300" />
+              {isHolding
+                ? `そのまま長押し… (${Math.round(holdProgress)}%)`
+                : '我慢の限界（2秒長押しでギブアップ）'}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
