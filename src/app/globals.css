@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0a0510;
+  --background: #080a12;
   --foreground: #f8f0fc;
   --neon-pink: #ff1e8a;
   --neon-magenta: #e0115f;
@@ -23,10 +23,11 @@
 
 html,
 body {
-  background: radial-gradient(circle at 50% 25%, #1a0b2e 0%, #0a0510 70%, #050208 100%);
+  background: radial-gradient(circle at 50% 25%, #160c28 0%, #080a12 72%, #080a12 100%);
   color: var(--foreground);
   min-height: 100dvh;
   overflow-x: hidden;
+  overscroll-behavior: none;
   user-select: none;
 }
 
@@ -68,11 +69,11 @@ textarea {
 }
 
 .animate-hypno-slow {
-  animation: hypno-spin-slow 38s linear infinite;
+  animation: hypno-spin-slow 12s linear infinite;
 }
 
-.animate-hypno-reverse {
-  animation: hypno-spin-reverse 26s linear infinite;
+.animate-hypno-spiral {
+  animation: hypno-spin-slow 9s linear infinite;
 }
 
 .animate-hypno-ripple {

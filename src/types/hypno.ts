@@ -17,6 +17,8 @@ export interface LockState {
   reactionLockedUntil: number | null;
 }
 
+export type AudioOutputMode = 'headphone' | 'speaker';
+
 export interface HypnoTranceState {
   active: boolean;
   message: string;

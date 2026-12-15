@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useRef } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { HypnoBackground } from '@/components/hypno/HypnoBackground';
 import { FlashOverlay } from '@/components/hypno/FlashOverlay';
@@ -13,7 +13,7 @@ import { ObedienceCheckModal } from '@/components/room/ObedienceCheckModal';
 import { ResultScreen } from '@/components/room/ResultScreen';
 import { SupabaseAlertBanner } from '@/components/room/SupabaseAlertBanner';
 import { useRoomSync } from '@/lib/sync/useRoomSync';
-import { triggerHaptic } from '@/lib/media';
+import { triggerSafeVibrate } from '@/lib/useImmersiveLock';
 
 function RoomContent() {
   const params = useParams<{ id: string }>();
@@ -22,6 +22,10 @@ function RoomContent() {
 
   const roomId = params?.id || 'default-room';
   const isHost = searchParams.get('host') === '1';
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  });
 
   const {
     peerId,
@@ -65,9 +69,9 @@ function RoomContent() {
     if (state.lastFlashAt && state.lastFlashAt !== prevFlashRef.current) {
       prevFlashRef.current = state.lastFlashAt;
       if (state.phase === 'result') {
-        triggerHaptic([120, 60, 180]);
+        triggerSafeVibrate([120, 60, 180]);
       } else {
-        triggerHaptic([50, 30, 70]);
+        triggerSafeVibrate([35, 190, 20]);
       }
     }
   }, [state.lastFlashAt, state.phase]);
@@ -82,9 +86,11 @@ function RoomContent() {
       <HypnoBackground
         intensity={state.limitGauge}
         focusMode={state.phase === 'playing' && isFocusCommand}
+        reducedMotion={reducedMotion}
       />
       <FlashOverlay
         triggerAt={state.lastFlashAt}
+        reducedMotion={reducedMotion}
         variant={
           state.phase === 'result'
             ? 'gameover'
@@ -132,7 +138,10 @@ function RoomContent() {
 
       {state.phase === 'playing' && myRole === 'M' && (
         <>
-          <HypnoTranceOverlay trance={state.trance} />
+          <HypnoTranceOverlay
+            trance={state.trance}
+            reducedMotion={reducedMotion}
+          />
           <SubliminalOverlay burst={state.lastSubliminal} />
           <ObedienceCheckModal
             check={state.obedienceCheck}
@@ -142,6 +151,8 @@ function RoomContent() {
           <SubmissiveView
             roomId={roomId}
             state={state}
+            reducedMotion={reducedMotion}
+            onToggleReducedMotion={() => setReducedMotion((v) => !v)}
             onSendReaction={sendReaction}
             onSendMedia={sendMedia}
             onStorageError={reportSyncError}

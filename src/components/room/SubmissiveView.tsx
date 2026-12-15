@@ -6,16 +6,19 @@ import {
   Activity,
   AlertTriangle,
   Clock,
+  Headphones,
   HeartHandshake,
   Lock,
   MessageSquarePlus,
   Send,
   Sparkles,
+  Speaker,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { REACTION_PRESETS } from '@/constants/presets';
 import { soundEngine } from '@/lib/soundEngine';
+import { triggerSafeVibrate, useImmersiveLock } from '@/lib/useImmersiveLock';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaRecorderPanel } from '@/components/room/MediaRecorderPanel';
@@ -24,6 +27,8 @@ import { MediaItem, ReactionPreset, RoomState, SyncErrorInfo } from '@/types/hyp
 interface SubmissiveViewProps {
   roomId: string;
   state: RoomState;
+  reducedMotion?: boolean;
+  onToggleReducedMotion?: () => void;
   onSendReaction: (
     label: string,
     level: ReactionPreset['level'],
@@ -40,6 +45,8 @@ const HOLD_DURATION_MS = 2000;
 export function SubmissiveView({
   roomId,
   state,
+  reducedMotion = false,
+  onToggleReducedMotion,
   onSendReaction,
   onSendMedia,
   onStorageError,
@@ -49,6 +56,17 @@ export function SubmissiveView({
   const [now, setNow] = useState<number>(() => Date.now());
   const [sentFeedback, setSentFeedback] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  const [audioOutputMode, setAudioOutputMode] = useState<'headphone' | 'speaker'>('headphone');
+  const [audioInterrupted, setAudioInterrupted] = useState(false);
+
+  // 画面スリープ防止（Screen Wake Lock API）
+  useImmersiveLock(true);
+
+  useEffect(() => {
+    return soundEngine.onInterruptedChange((interrupted) => {
+      setAudioInterrupted(interrupted);
+    });
+  }, []);
 
   // 長押しギブアップ用ステート
   const [holdProgress, setHoldProgress] = useState(0);
@@ -155,6 +173,13 @@ export function SubmissiveView({
     setMuted(next);
   };
 
+  const toggleOutputMode = () => {
+    soundEngine.unlock();
+    const next = audioOutputMode === 'headphone' ? 'speaker' : 'headphone';
+    soundEngine.setOutputMode(next);
+    setAudioOutputMode(next);
+  };
+
   useEffect(() => {
     return () => {
       if (holdTimerRef.current) clearInterval(holdTimerRef.current);
@@ -193,6 +218,7 @@ export function SubmissiveView({
 
   const handleTapReaction = (preset: ReactionPreset) => {
     soundEngine.unlock();
+    triggerSafeVibrate(20);
     onSendReaction(preset.label, preset.level, preset.gaugeDelta, note);
     setNote('');
     setSentFeedback(preset.label);
@@ -253,30 +279,86 @@ export function SubmissiveView({
           </div>
         </div>
 
+        <div className="flex items-center gap-1.5">
+          {onToggleReducedMotion && (
+            <button
+              type="button"
+              onClick={onToggleReducedMotion}
+              data-testid="toggle-reduced-motion-btn"
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                reducedMotion
+                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                  : 'border-white/15 bg-black/50 text-purple-200/75'
+              }`}
+            >
+              {reducedMotion ? '低刺激ON' : '低刺激'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleOutputMode}
+            data-testid="toggle-audio-mode-btn"
+            title={
+              audioOutputMode === 'headphone'
+                ? 'ヘッドホン（バイノーラル）モード'
+                : 'スピーカー（アイソクロニック）モード'
+            }
+            className="px-2.5 py-1.5 rounded-lg border border-purple-400/40 bg-purple-600/20 text-purple-100 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+          >
+            {audioOutputMode === 'headphone' ? (
+              <>
+                <Headphones className="w-3.5 h-3.5 text-cyan-300" />
+                <span className="hidden sm:inline">バイノーラル</span>
+              </>
+            ) : (
+              <>
+                <Speaker className="w-3.5 h-3.5 text-pink-300" />
+                <span className="hidden sm:inline">スピーカー</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleMute}
+            data-testid="toggle-sound-btn"
+            aria-label={muted ? 'サウンドを有効化' : 'サウンドをミュート'}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              muted
+                ? 'border-white/15 bg-black/50 text-purple-300/70'
+                : 'border-[#FF1E8A]/45 bg-[#FF1E8A]/15 text-pink-200'
+            }`}
+          >
+            {muted ? (
+              <>
+                <VolumeX className="w-3.5 h-3.5" />
+                消音
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-3.5 h-3.5" />
+                効果音ON
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* iOS Safari AudioContext interrupted 復帰バナー */}
+      {audioInterrupted && !muted && (
         <button
           type="button"
-          onClick={toggleMute}
-          data-testid="toggle-sound-btn"
-          aria-label={muted ? 'サウンドを有効化' : 'サウンドをミュート'}
-          className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-            muted
-              ? 'border-white/15 bg-black/50 text-purple-300/70'
-              : 'border-[#FF1E8A]/45 bg-[#FF1E8A]/15 text-pink-200'
-          }`}
+          onClick={() => {
+            soundEngine.unlock();
+            setAudioInterrupted(false);
+          }}
+          data-testid="resume-audio-btn"
+          className="w-full py-2 px-3 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold text-center cursor-pointer"
         >
-          {muted ? (
-            <>
-              <VolumeX className="w-3.5 h-3.5" />
-              消音
-            </>
-          ) : (
-            <>
-              <Volume2 className="w-3.5 h-3.5" />
-              効果音ON
-            </>
-          )}
+          音声が一時停止しました — タップして再開
         </button>
-      </header>
+      )}
 
       {/* 限界ゲージ */}
       <LimitGauge value={state.limitGauge} compact />

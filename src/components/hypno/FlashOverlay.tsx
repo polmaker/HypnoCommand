@@ -6,9 +6,16 @@ import { AnimatePresence, motion } from 'framer-motion';
 interface FlashOverlayProps {
   triggerAt: number | null;
   variant?: 'command' | 'intense' | 'gameover';
+  reducedMotion?: boolean;
 }
 
-export function FlashOverlay({ triggerAt, variant = 'command' }: FlashOverlayProps) {
+export function FlashOverlay({
+  triggerAt,
+  variant = 'command',
+  reducedMotion = false,
+}: FlashOverlayProps) {
+  if (reducedMotion) return null;
+
   const isIntense = variant === 'intense';
   const isGameOver = variant === 'gameover';
 
@@ -17,24 +24,24 @@ export function FlashOverlay({ triggerAt, variant = 'command' }: FlashOverlayPro
       {triggerAt !== null && (
         <motion.div
           key={triggerAt}
-          initial={{ opacity: isIntense ? 0.9 : 0.72 }}
+          initial={{ opacity: isIntense ? 0.55 : 0.45 }}
           animate={
             isIntense
-              ? { opacity: [0.9, 0.1, 0.85, 0.05, 0.65, 0] }
+              ? { opacity: [0.55, 0.15, 0.45, 0] } // 3Hz未満・安全輝度差の2段パルス
               : { opacity: 0 }
           }
           exit={{ opacity: 0 }}
           transition={{
-            duration: isGameOver ? 0.95 : isIntense ? 0.65 : 0.42,
-            ease: 'easeOut',
+            duration: isGameOver ? 0.95 : isIntense ? 0.85 : 0.45,
+            ease: [0.37, 0, 0.63, 1],
           }}
           className="pointer-events-none fixed inset-0 z-50"
           style={{
             background: isGameOver
-              ? 'radial-gradient(circle, rgba(255,30,138,0.85) 0%, rgba(224,17,95,0.5) 55%, rgba(157,0,255,0.4) 100%)'
+              ? 'radial-gradient(circle, rgba(255,30,138,0.65) 0%, rgba(139,92,246,0.4) 60%, transparent 100%)'
               : isIntense
-                ? 'radial-gradient(circle, rgba(255,0,76,0.8) 0%, rgba(255,30,138,0.55) 50%, rgba(157,0,255,0.35) 100%)'
-                : 'radial-gradient(circle, rgba(255,30,138,0.45) 0%, rgba(157,0,255,0.22) 60%, transparent 100%)',
+                ? 'radial-gradient(circle, rgba(255,30,138,0.5) 0%, rgba(139,92,246,0.3) 55%, transparent 100%)'
+                : 'radial-gradient(circle, rgba(34,211,238,0.28) 0%, rgba(139,92,246,0.22) 60%, transparent 100%)',
           }}
         />
       )}
