@@ -20,7 +20,9 @@ export function PachinkoCutinOverlay({
   const playedIdRef = useRef<string | null>(null);
   const fakeSecondPlayedRef = useRef<string | null>(null);
 
-  const durationMs = cutin?.kind === 'fake_approve' ? 3200 : 2200;
+  const isFakeSequence =
+    cutin?.kind === 'fake_approve' || cutin?.kind === 'finish_fake';
+  const durationMs = isFakeSequence ? 3200 : 2200;
 
   useEffect(() => {
     if (!cutin) return;
@@ -28,6 +30,7 @@ export function PachinkoCutinOverlay({
       playedIdRef.current = cutin.id;
       if (
         cutin.kind === 'extend' ||
+        cutin.kind === 'finish_rewind' ||
         cutin.kind === 'rewrite' ||
         cutin.kind === 'freeze' ||
         cutin.kind === 'unfreeze'
@@ -37,11 +40,14 @@ export function PachinkoCutinOverlay({
       } else if (cutin.kind === 'encore_roulette') {
         soundEngine.playPachinkoSe('reach');
         triggerSafeVibrate([80, 40, 80]);
-      } else if (cutin.kind === 'fake_approve') {
+      } else if (cutin.kind === 'fake_approve' || cutin.kind === 'finish_fake') {
         // 第1段階：一瞬だけ「よし！」のキュイン音
         soundEngine.playPachinkoSe('kyuin');
         triggerSafeVibrate(40);
-      } else if (cutin.kind === 'sabotage_giveup') {
+      } else if (
+        cutin.kind === 'sabotage_giveup' ||
+        cutin.kind === 'finish_abort'
+      ) {
         soundEngine.playPachinkoSe('fakeout');
         triggerSafeVibrate([100, 50, 140]);
       } else if (cutin.kind === 'nag_penalty') {
@@ -54,7 +60,7 @@ export function PachinkoCutinOverlay({
       const t = Date.now();
       setNow(t);
       if (
-        cutin.kind === 'fake_approve' &&
+        (cutin.kind === 'fake_approve' || cutin.kind === 'finish_fake') &&
         t - cutin.createdAt >= 950 &&
         fakeSecondPlayedRef.current !== cutin.id
       ) {
@@ -71,17 +77,17 @@ export function PachinkoCutinOverlay({
   const isVisible = Boolean(cutin && elapsed < durationMs);
 
   // フェイク許可の3フェーズ（0-850ms: 緑「よし♡ 解放!!」→ 850-1100ms: プチュン暗転 → 1100ms-: 赤黒裏切り）
-  const fakeStage =
-    cutin?.kind === 'fake_approve'
-      ? elapsed < 850
-        ? 'bait'
-        : elapsed < 1100
-          ? 'blackout'
-          : 'betray'
-      : null;
+  const fakeStage = isFakeSequence
+    ? elapsed < 850
+      ? 'bait'
+      : elapsed < 1100
+        ? 'blackout'
+        : 'betray'
+    : null;
 
   const isRainbow =
     cutin?.kind === 'extend' ||
+    cutin?.kind === 'finish_rewind' ||
     cutin?.kind === 'encore_roulette' ||
     cutin?.kind === 'rewrite' ||
     fakeStage === 'bait';

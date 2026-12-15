@@ -8,6 +8,7 @@ import { HypnoTranceOverlay } from '@/components/hypno/HypnoTranceOverlay';
 import { SubliminalOverlay } from '@/components/hypno/SubliminalOverlay';
 import { MindFloodOverlay } from '@/components/hypno/MindFloodOverlay';
 import { PachinkoCutinOverlay } from '@/components/hypno/PachinkoCutinOverlay';
+import { FinishCountdownOverlay } from '@/components/hypno/FinishCountdownOverlay';
 import { WaitingLobby } from '@/components/room/WaitingLobby';
 import { DominantView } from '@/components/room/DominantView';
 import { SubmissiveView } from '@/components/room/SubmissiveView';
@@ -81,6 +82,8 @@ function RoomContent() {
     sabotageGiveUp,
     triggerNagPenalty,
     triggerCutin,
+    startFinishCountdown,
+    controlFinishCountdown,
   } = useRoomSync(roomId, {
     isHost,
     onRoomClosed: () => {
@@ -187,6 +190,8 @@ function RoomContent() {
           onSetTeaseMode={setTeaseMode}
           onTriggerFakeApprove={triggerFakeApprove}
           onSabotageGiveUp={sabotageGiveUp}
+          onStartFinishCountdown={startFinishCountdown}
+          onControlFinishCountdown={controlFinishCountdown}
           onCloseRoom={closeRoom}
         />
       )}
@@ -202,6 +207,13 @@ function RoomContent() {
             reducedMotion={reducedMotion}
           />
           <SubliminalOverlay burst={state.lastSubliminal} />
+          <FinishCountdownOverlay
+            countdown={state.finishCountdown}
+            reducedMotion={reducedMotion}
+            onResolveZero={() => controlFinishCountdown('resolve_zero')}
+            onPlea={() => controlFinishCountdown('plea')}
+            onDismiss={() => controlFinishCountdown('dismiss')}
+          />
           <PachinkoCutinOverlay
             cutin={state.lastCutin}
             reducedMotion={reducedMotion}

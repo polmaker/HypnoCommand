@@ -75,6 +75,21 @@ interface DominantViewProps {
   onSetTeaseMode?: (forcePositive: boolean, nagMonitor: boolean) => void;
   onTriggerFakeApprove?: () => void;
   onSabotageGiveUp?: () => void;
+  onStartFinishCountdown?: (
+    durationSec: number,
+    fakeOnZero: boolean,
+    message?: string
+  ) => void;
+  onControlFinishCountdown?: (
+    action:
+      | 'abort'
+      | 'rewind'
+      | 'toggle_freeze'
+      | 'toggle_fake'
+      | 'grant_now'
+      | 'dismiss',
+    deltaSec?: number
+  ) => void;
   onCloseRoom: () => void;
 }
 
@@ -124,6 +139,8 @@ export function DominantView({
   onSetTeaseMode,
   onTriggerFakeApprove,
   onSabotageGiveUp,
+  onStartFinishCountdown,
+  onControlFinishCountdown,
   onCloseRoom,
 }: DominantViewProps) {
   const [commandText, setCommandText] = useState('');
@@ -136,6 +153,8 @@ export function DominantView({
   const [repeatDuration, setRepeatDuration] = useState(20);
   const [clipLabel, setClipLabel] = useState('甘い吐息');
   const [uploadingClip, setUploadingClip] = useState(false);
+  const [finishDuration, setFinishDuration] = useState(15);
+  const [finishFakeSetup, setFinishFakeSetup] = useState(false);
 
   // S側 ライブ音声録音ステート
   const [domRecording, setDomRecording] = useState(false);
@@ -170,6 +189,15 @@ export function DominantView({
   const tranceRem = useRemainingSeconds(
     state.trance.active ? (state.trance.expiresAt ?? undefined) : undefined
   );
+  const finishCountRem = useRemainingSeconds(
+    state.finishCountdown.active && state.finishCountdown.status === 'counting'
+      ? (state.finishCountdown.expiresAt ?? undefined)
+      : undefined
+  );
+  const finishDisplayRem =
+    state.finishCountdown.status === 'frozen'
+      ? Math.ceil((state.finishCountdown.pausedRemainingMs ?? 0) / 1000)
+      : finishCountRem;
 
   const stateRef = useRef(state);
   useEffect(() => {
@@ -654,6 +682,19 @@ export function DominantView({
           {state.holdGate.active && (
             <span className="px-2.5 py-1 rounded-lg bg-[#FF1E8A]/20 border border-[#FF1E8A]/50 text-pink-100 font-bold">
               🔒 おあずけ中 (おねだり {state.holdGate.beggedCount}回)
+            </span>
+          )}
+          {state.finishCountdown.active && (
+            <span className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#FF1E8A]/30 to-amber-500/30 border border-amber-300/60 text-amber-100 font-black">
+              🌈 フィニッシュ
+              {state.finishCountdown.status === 'granted'
+                ? '許可済み！'
+                : state.finishCountdown.status === 'frozen'
+                  ? `凍結 (${finishDisplayRem ?? 0}s)`
+                  : `カウント中 (${finishDisplayRem ?? 0}s)`}
+              {state.finishCountdown.pleaCount > 0
+                ? ` / 懇願${state.finishCountdown.pleaCount}回`
+                : ''}
             </span>
           )}
           {hasActiveCommand && state.currentCommand ? (
@@ -1245,6 +1286,139 @@ export function DominantView({
                 <Zap className="w-3.5 h-3.5 text-amber-300" />
                 ギブアップ妨害＆10秒封印
               </button>
+            </div>
+
+            {/* フィニッシュ許可カウントダウン＆寸止め・意地悪介入パネル */}
+            <div
+              data-testid="finish-countdown-panel"
+              className="rounded-xl bg-black/50 border border-amber-400/45 p-3 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[#FF4DA6]" />
+                  フィニッシュ許可カウントダウン（寸止め・意地悪介入可）
+                </span>
+                {state.finishCountdown.active && (
+                  <span
+                    data-testid="finish-dominant-status"
+                    className="font-mono text-xs font-black text-white px-2.5 py-0.5 rounded-full bg-[#FF1E8A]/35 border border-amber-300/50"
+                  >
+                    {state.finishCountdown.status === 'granted'
+                      ? '🌈 解放許可済み！'
+                      : state.finishCountdown.status === 'frozen'
+                        ? `❄ 寸止め停止中 (${finishDisplayRem ?? 0}s)`
+                        : `残り ${finishDisplayRem ?? 0}s`}
+                    {state.finishCountdown.pleaCount > 0
+                      ? ` / 懇願 ${state.finishCountdown.pleaCount}回`
+                      : ''}
+                  </span>
+                )}
+              </div>
+
+              {!state.finishCountdown.active ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={finishDuration}
+                    onChange={(e) => setFinishDuration(Number(e.target.value))}
+                    data-testid="finish-duration-select"
+                    className="rounded-lg bg-black/60 border border-purple-400/35 px-2.5 py-1.5 text-xs text-white"
+                  >
+                    <option value={3}>3秒（超速）</option>
+                    <option value={10}>10秒</option>
+                    <option value={15}>15秒</option>
+                    <option value={30}>30秒</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setFinishFakeSetup((v) => !v)}
+                    data-testid="finish-fake-setup-toggle"
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+                      finishFakeSetup
+                        ? 'border-rose-400 bg-rose-600/35 text-rose-100'
+                        : 'border-white/15 bg-black/40 text-purple-200/80'
+                    }`}
+                  >
+                    😈 0秒フェイク仕込み: {finishFakeSetup ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onStartFinishCountdown?.(finishDuration, finishFakeSetup)
+                    }
+                    data-testid="start-finish-countdown-btn"
+                    className="flex-1 min-w-[180px] py-2 px-4 rounded-lg bg-gradient-to-r from-[#FF1E8A] via-amber-400 to-cyan-400 hover:brightness-110 text-black text-xs font-black cursor-pointer"
+                  >
+                    🌈 フィニッシュ許可カウント開始
+                  </button>
+                </div>
+              ) : state.finishCountdown.status === 'granted' ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-emerald-300 font-bold">
+                    M側の画面に「イっていいよ♡」の解放演出を表示中です
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onControlFinishCountdown?.('dismiss')}
+                    data-testid="finish-dom-dismiss-btn"
+                    className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+                  >
+                    閉じる
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onControlFinishCountdown?.('abort')}
+                    data-testid="finish-abort-btn"
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+                  >
+                    🛑 寸止め中断!!
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onControlFinishCountdown?.('rewind', 10)}
+                    data-testid="finish-rewind-btn"
+                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-[#FF1E8A] hover:brightness-110 text-black text-xs font-black cursor-pointer"
+                  >
+                    ⏪ +10秒巻き戻し
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onControlFinishCountdown?.('toggle_freeze')}
+                    data-testid="finish-freeze-btn"
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer ${
+                      state.finishCountdown.status === 'frozen'
+                        ? 'bg-cyan-400 text-black'
+                        : 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-100 hover:bg-cyan-500/40'
+                    }`}
+                  >
+                    {state.finishCountdown.status === 'frozen'
+                      ? '▶ カウント再開'
+                      : '❄ 寸止めフリーズ'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onControlFinishCountdown?.('toggle_fake')}
+                    data-testid="finish-toggle-fake-btn"
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+                      state.finishCountdown.fakeOnZero
+                        ? 'border-rose-400 bg-rose-600/40 text-white'
+                        : 'border-white/15 bg-black/40 text-purple-200'
+                    }`}
+                  >
+                    😈 0秒フェイク: {state.finishCountdown.fakeOnZero ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onControlFinishCountdown?.('grant_now')}
+                    data-testid="finish-grant-now-btn"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black cursor-pointer"
+                  >
+                    🌈 今すぐ許可
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

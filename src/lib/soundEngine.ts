@@ -487,12 +487,32 @@ class HypnoSoundEngine {
     this.noiseGain = null;
   }
 
-  /** パチンコ脳汁系SE（キュイン / 激アツリーチ / プチュン裏切り / 監視サイレン） */
-  playPachinkoSe(kind: 'kyuin' | 'reach' | 'fakeout' | 'siren'): void {
+  /** パチンコ脳汁系SE（キュイン / 激アツリーチ / プチュン裏切り / 監視サイレン / 解放ファンファーレ） */
+  playPachinkoSe(kind: 'kyuin' | 'reach' | 'fakeout' | 'siren' | 'fanfare'): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || ctx.state !== 'running') return;
     const now = ctx.currentTime;
+
+    if (kind === 'fanfare') {
+      // フィニッシュ解放レインボーファンファーレ（華やかな上昇コード＋キラメキベル）
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.08;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = idx >= 3 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.14, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t);
+        osc.stop(t + 1.15);
+      });
+      return;
+    }
 
     if (kind === 'kyuin') {
       // パチンコ一発告知「キュイーーーーン！」（鋭い上昇スイープ＋金属ベル倍音）

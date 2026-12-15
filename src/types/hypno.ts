@@ -114,7 +114,23 @@ export type PachinkoCutinKind =
   | 'fake_approve'
   | 'encore_roulette'
   | 'sabotage_giveup'
-  | 'nag_penalty';
+  | 'nag_penalty'
+  | 'finish_abort'
+  | 'finish_rewind'
+  | 'finish_fake';
+
+export interface FinishCountdownState {
+  id: string | null;
+  active: boolean;
+  status: 'idle' | 'counting' | 'frozen' | 'granted';
+  durationSec: number;
+  startedAt: number | null;
+  expiresAt: number | null;
+  pausedRemainingMs: number | null;
+  fakeOnZero: boolean;
+  pleaCount: number;
+  message: string;
+}
 
 export interface PachinkoCutinEvent {
   id: string;
@@ -251,6 +267,7 @@ export interface RoomState {
   tease: TeaseModeState;
   lastCutin: PachinkoCutinEvent | null;
   sabotageCount: number;
+  finishCountdown: FinishCountdownState;
   stats: SessionStats;
   /** 演出トリガー用のタイムスタンプ/ID */
   lastFlashAt: number | null;
@@ -344,4 +361,27 @@ export type SyncEvent =
   | {
       type: 'TRIGGER_CUTIN';
       cutin: PachinkoCutinEvent;
+    }
+  | {
+      type: 'START_FINISH_COUNTDOWN';
+      id: string;
+      durationSec: number;
+      fakeOnZero: boolean;
+      message: string;
+      startedAt: number;
+    }
+  | {
+      type: 'CONTROL_FINISH_COUNTDOWN';
+      action:
+        | 'abort'
+        | 'rewind'
+        | 'toggle_freeze'
+        | 'toggle_fake'
+        | 'grant_now'
+        | 'resolve_zero'
+        | 'dismiss'
+        | 'plea';
+      now: number;
+      deltaSec?: number;
+      cutin?: PachinkoCutinEvent;
     };

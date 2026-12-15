@@ -83,6 +83,18 @@ export function createInitialRoomState(roomId: string): RoomState {
     },
     lastCutin: null,
     sabotageCount: 0,
+    finishCountdown: {
+      id: null,
+      active: false,
+      status: 'idle',
+      durationSec: 15,
+      startedAt: null,
+      expiresAt: null,
+      pausedRemainingMs: null,
+      fakeOnZero: false,
+      pleaCount: 0,
+      message: '0秒でイっていいよ♡',
+    },
     stats: {
       startedAt: null,
       endedAt: null,
@@ -232,6 +244,18 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         },
         lastCutin: null,
         sabotageCount: 0,
+        finishCountdown: {
+          id: null,
+          active: false,
+          status: 'idle',
+          durationSec: 15,
+          startedAt: null,
+          expiresAt: null,
+          pausedRemainingMs: null,
+          fakeOnZero: false,
+          pleaCount: 0,
+          message: '0秒でイっていいよ♡',
+        },
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -470,6 +494,18 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         },
         lastCutin: null,
         sabotageCount: 0,
+        finishCountdown: {
+          id: null,
+          active: false,
+          status: 'idle',
+          durationSec: 15,
+          startedAt: null,
+          expiresAt: null,
+          pausedRemainingMs: null,
+          fakeOnZero: false,
+          pleaCount: 0,
+          message: '0秒でイっていいよ♡',
+        },
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -950,6 +986,225 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
       return {
         ...state,
         lastCutin: event.cutin,
+      };
+    }
+
+    case 'START_FINISH_COUNTDOWN': {
+      return {
+        ...state,
+        finishCountdown: {
+          id: event.id,
+          active: true,
+          status: 'counting',
+          durationSec: event.durationSec,
+          startedAt: event.startedAt,
+          expiresAt: event.startedAt + event.durationSec * 1000,
+          pausedRemainingMs: null,
+          fakeOnZero: event.fakeOnZero,
+          pleaCount: 0,
+          message: event.message,
+        },
+        lastFlashAt: event.startedAt,
+      };
+    }
+
+    case 'CONTROL_FINISH_COUNTDOWN': {
+      const fc = state.finishCountdown;
+      if (!fc.active && event.action !== 'dismiss') return state;
+
+      if (event.action === 'abort') {
+        const r: ReactionItem = {
+          id: `fc-abort-${event.now}`,
+          label: '【寸止め中断】フィニッシュ許可が取り消されました…',
+          level: 'limit',
+          createdAt: event.now,
+        };
+        const nextReactions = [r, ...state.reactions];
+        return {
+          ...state,
+          finishCountdown: {
+            ...fc,
+            active: false,
+            status: 'idle',
+            expiresAt: null,
+            pausedRemainingMs: null,
+          },
+          reactions: nextReactions,
+          lastCutin: event.cutin ?? state.lastCutin,
+          lastFlashAt: event.now,
+          stats: {
+            ...state.stats,
+            reactionCount: nextReactions.length,
+            topReaction: computeTopReaction(nextReactions),
+          },
+        };
+      }
+
+      if (event.action === 'rewind') {
+        const deltaMs = (event.deltaSec ?? 10) * 1000;
+        if (fc.status === 'frozen' && fc.pausedRemainingMs != null) {
+          return {
+            ...state,
+            finishCountdown: {
+              ...fc,
+              durationSec: fc.durationSec + (event.deltaSec ?? 10),
+              pausedRemainingMs: fc.pausedRemainingMs + deltaMs,
+            },
+            lastCutin: event.cutin ?? state.lastCutin,
+            lastFlashAt: event.now,
+          };
+        }
+        const nextExpires = Math.max(event.now, fc.expiresAt ?? event.now) + deltaMs;
+        return {
+          ...state,
+          finishCountdown: {
+            ...fc,
+            status: 'counting',
+            durationSec: fc.durationSec + (event.deltaSec ?? 10),
+            expiresAt: nextExpires,
+          },
+          lastCutin: event.cutin ?? state.lastCutin,
+          lastFlashAt: event.now,
+        };
+      }
+
+      if (event.action === 'toggle_freeze') {
+        if (fc.status === 'frozen') {
+          const rem = Math.max(1000, fc.pausedRemainingMs ?? 3000);
+          return {
+            ...state,
+            finishCountdown: {
+              ...fc,
+              status: 'counting',
+              expiresAt: event.now + rem,
+              pausedRemainingMs: null,
+            },
+            lastCutin: event.cutin ?? state.lastCutin,
+            lastFlashAt: event.now,
+          };
+        }
+        const rem = Math.max(1000, (fc.expiresAt ?? event.now) - event.now);
+        return {
+          ...state,
+          finishCountdown: {
+            ...fc,
+            status: 'frozen',
+            pausedRemainingMs: rem,
+          },
+          lastCutin: event.cutin ?? state.lastCutin,
+          lastFlashAt: event.now,
+        };
+      }
+
+      if (event.action === 'toggle_fake') {
+        return {
+          ...state,
+          finishCountdown: {
+            ...fc,
+            fakeOnZero: !fc.fakeOnZero,
+          },
+        };
+      }
+
+      if (event.action === 'grant_now') {
+        return {
+          ...state,
+          finishCountdown: {
+            ...fc,
+            status: 'granted',
+            expiresAt: event.now,
+            pausedRemainingMs: null,
+            fakeOnZero: false,
+          },
+          lastFlashAt: event.now,
+        };
+      }
+
+      if (event.action === 'resolve_zero') {
+        if (fc.status !== 'counting') return state;
+        if (fc.fakeOnZero) {
+          // 0秒フェイク裏切り発動！+10秒やり直し（フェイクは1回発動したらOFFに戻す）
+          const restartSec = 10;
+          return {
+            ...state,
+            finishCountdown: {
+              ...fc,
+              status: 'counting',
+              durationSec: restartSec,
+              expiresAt: event.now + restartSec * 1000 + 1800,
+              pausedRemainingMs: null,
+              fakeOnZero: false,
+            },
+            lastCutin: event.cutin ?? state.lastCutin,
+            lastFlashAt: event.now,
+          };
+        }
+        return {
+          ...state,
+          finishCountdown: {
+            ...fc,
+            status: 'granted',
+            expiresAt: event.now,
+            pausedRemainingMs: null,
+          },
+          lastFlashAt: event.now,
+        };
+      }
+
+      if (event.action === 'plea') {
+        const nextCount = fc.pleaCount + 1;
+        const r: ReactionItem = {
+          id: `fc-plea-${event.now}-${nextCount}`,
+          label: `フィニッシュ懇願 (${nextCount}回目): お願い、止めないで…♡`,
+          level: 'limit',
+          createdAt: event.now,
+        };
+        const nextReactions = [r, ...state.reactions];
+        return {
+          ...state,
+          finishCountdown: {
+            ...fc,
+            pleaCount: nextCount,
+          },
+          tease: {
+            ...state.tease,
+            lastSubmissiveActionAt: event.now,
+          },
+          reactions: nextReactions,
+          stats: {
+            ...state.stats,
+            reactionCount: nextReactions.length,
+            topReaction: computeTopReaction(nextReactions),
+          },
+        };
+      }
+
+      // dismiss
+      const doneReaction: ReactionItem = {
+        id: `fc-done-${event.now}`,
+        label: '【フィニッシュ完了♡】許可ありがとうございました…！',
+        level: 'limit',
+        createdAt: event.now,
+      };
+      const nextReactions =
+        fc.status === 'granted'
+          ? [doneReaction, ...state.reactions]
+          : state.reactions;
+      return {
+        ...state,
+        finishCountdown: {
+          ...fc,
+          active: false,
+          status: 'idle',
+          expiresAt: null,
+          pausedRemainingMs: null,
+        },
+        reactions: nextReactions,
+        stats: {
+          ...state.stats,
+          reactionCount: nextReactions.length,
+          topReaction: computeTopReaction(nextReactions),
+        },
       };
     }
 

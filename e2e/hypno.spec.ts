@@ -151,6 +151,47 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await hostPage.getByTestId('lock-giveup-btn').click();
       await expect(guestPage.getByTestId('giveup-hold-btn')).toBeEnabled();
 
+      // 3-f: フィニッシュ許可カウントダウン（開始→懇願→巻き戻し→フリーズ→寸止め中断→0秒フェイク裏切り→即時許可→完了報告）
+      await hostPage.getByTestId('finish-duration-select').selectOption('10');
+      await hostPage.getByTestId('start-finish-countdown-btn').click();
+      await expect(guestPage.getByTestId('finish-countdown-overlay')).toBeVisible();
+      await guestPage.getByTestId('finish-plea-btn').click();
+      await expect(guestPage.getByTestId('finish-plea-btn')).toContainText('1回目'.replace('回目', '回'));
+
+      await hostPage.getByTestId('finish-rewind-btn').click();
+      await expect(guestPage.getByTestId('pachinko-cutin-overlay')).toContainText(
+        '+10秒巻き戻し!!'
+      );
+      await hostPage.getByTestId('finish-freeze-btn').click();
+      await expect(guestPage.getByTestId('finish-countdown-overlay')).toContainText(
+        '寸止め FREEZE'
+      );
+      await hostPage.getByTestId('finish-freeze-btn').click();
+      await hostPage.getByTestId('finish-abort-btn').click();
+      await expect(guestPage.getByTestId('finish-countdown-overlay')).toBeHidden();
+      await expect(guestPage.getByTestId('pachinko-cutin-overlay')).toContainText(
+        'ダメ♡ 寸止め中断!!'
+      );
+
+      // 3秒＋0秒フェイク仕込みON → 0秒到達で裏切り発動＆自動やり直し → 即時許可で解放
+      await hostPage.getByTestId('finish-duration-select').selectOption('3');
+      await hostPage.getByTestId('finish-fake-setup-toggle').click();
+      await hostPage.getByTestId('start-finish-countdown-btn').click();
+      await expect(guestPage.getByTestId('finish-countdown-overlay')).toBeVisible();
+      await expect(guestPage.getByTestId('pachinko-cutin-overlay')).toBeVisible({
+        timeout: 6000,
+      });
+      // 自動やり直しでカウント継続中 → 今すぐ許可
+      await hostPage.getByTestId('finish-grant-now-btn').click();
+      await expect(guestPage.getByTestId('finish-granted-headline')).toHaveText(
+        'イっていいよ♡'
+      );
+      await guestPage.getByTestId('finish-dismiss-btn').click();
+      await expect(guestPage.getByTestId('finish-countdown-overlay')).toBeHidden();
+      await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
+        '【フィニッシュ完了♡】'
+      );
+
       // 4. ルーレットのパック切替・カスタム追加、回転実行と停止結果の双方同期
       await hostPage.getByTestId('toggle-roulette-editor').click();
       await expect(hostPage.getByTestId('roulette-editor-panel')).toBeVisible();

@@ -909,6 +909,92 @@ export function useRoomSync(
     [sendPacket]
   );
 
+  const startFinishCountdown = useCallback(
+    (
+      durationSec = 15,
+      fakeOnZero = false,
+      message = '0秒でイっていいよ♡ 我慢して数えなさい'
+    ) => {
+      sendPacket({
+        type: 'START_FINISH_COUNTDOWN',
+        id: generateId('finish'),
+        durationSec,
+        fakeOnZero,
+        message,
+        startedAt: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
+  const controlFinishCountdown = useCallback(
+    (
+      action:
+        | 'abort'
+        | 'rewind'
+        | 'toggle_freeze'
+        | 'toggle_fake'
+        | 'grant_now'
+        | 'resolve_zero'
+        | 'dismiss'
+        | 'plea',
+      deltaSec = 10
+    ) => {
+      const now = Date.now();
+      let cutin: PachinkoCutinEvent | undefined;
+      if (action === 'abort') {
+        cutin = {
+          id: generateId('cutin'),
+          kind: 'finish_abort',
+          headline: 'ダメ♡ 寸止め中断!!',
+          subline: '許可は取り消し♡ まだイかせないよ',
+          createdAt: now,
+        };
+      } else if (action === 'rewind') {
+        cutin = {
+          id: generateId('cutin'),
+          kind: 'finish_rewind',
+          headline: `まだダメ♡ +${deltaSec}秒巻き戻し!!`,
+          subline: 'キュイーン♡ もうちょっと我慢してね',
+          createdAt: now,
+        };
+      } else if (action === 'toggle_freeze') {
+        const isFrozen = stateRef.current.finishCountdown.status === 'frozen';
+        cutin = isFrozen
+          ? {
+              id: generateId('cutin'),
+              kind: 'unfreeze',
+              headline: 'カウント再開!!',
+              subline: 'さあ、続きを数えなさい♡',
+              createdAt: now,
+            }
+          : {
+              id: generateId('cutin'),
+              kind: 'freeze',
+              headline: '寸止め FREEZE!!',
+              subline: 'ご主人様が再開するまで絶対にイくな♡',
+              createdAt: now,
+            };
+      } else if (action === 'resolve_zero' && stateRef.current.finishCountdown.fakeOnZero) {
+        cutin = {
+          id: generateId('cutin'),
+          kind: 'finish_fake',
+          headline: '嘘だよ♡ まだダメ!! やり直し!!',
+          subline: '0秒フェイク発動！+10秒やり直し♡',
+          createdAt: now,
+        };
+      }
+      sendPacket({
+        type: 'CONTROL_FINISH_COUNTDOWN',
+        action,
+        now,
+        deltaSec,
+        cutin,
+      });
+    },
+    [sendPacket]
+  );
+
   const myRole: Role | null =
     state.roles.S === peerId ? 'S' : state.roles.M === peerId ? 'M' : null;
 
@@ -963,5 +1049,7 @@ export function useRoomSync(
     sabotageGiveUp,
     triggerNagPenalty,
     triggerCutin,
+    startFinishCountdown,
+    controlFinishCountdown,
   };
 }
