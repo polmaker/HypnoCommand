@@ -15,12 +15,19 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+export interface UploadMediaResult {
+  url: string;
+  storagePath?: string;
+  storageError?: string;
+  isQuotaOrLimitError?: boolean;
+}
+
 export async function uploadTempMedia(
   roomId: string,
   blob: Blob,
   kind: 'audio' | 'image',
   mimeType: string
-): Promise<{ url: string; storagePath?: string }> {
+): Promise<UploadMediaResult> {
   const supabase = getSupabaseClient();
 
   if (isSupabaseConfigured && supabase) {
@@ -52,6 +59,21 @@ export async function uploadTempMedia(
         return { url: data.publicUrl, storagePath: path };
       }
     }
+
+    const errMsg = uploadError?.message || 'Storage upload failed';
+    const statusCode = (uploadError as unknown as { statusCode?: string | number })?.statusCode;
+    const isQuota =
+      String(statusCode) === '402' ||
+      String(statusCode) === '413' ||
+      /quota|limit|exceeded|payload|storage|billing|402|413/i.test(errMsg);
+
+    // 送信自体はフォールバックで試みるが、Supabase Storage エラーを呼び出し元へ通知する
+    const dataUrl = await blobToDataUrl(blob);
+    return {
+      url: dataUrl,
+      storageError: errMsg,
+      isQuotaOrLimitError: isQuota,
+    };
   }
 
   // ローカルフォールバック: DataURL に変換（別タブ・別コンテキスト間でも再生・表示可能）

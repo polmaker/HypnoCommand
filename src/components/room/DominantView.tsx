@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -12,8 +12,10 @@ import {
   Lock,
   LogOut,
   MessageSquareHeart,
+  Radio,
   Send,
   ShieldAlert,
+  Skull,
   Sparkles,
   Zap,
 } from 'lucide-react';
@@ -40,6 +42,7 @@ interface DominantViewProps {
     durationSec: number
   ) => void;
   onSetMetronome: (active: boolean, bpm: number) => void;
+  onSetAutomation: (autoHypno: boolean, autoBreak: boolean) => void;
   onCloseRoom: () => void;
 }
 
@@ -71,6 +74,7 @@ export function DominantView({
   onTriggerSubliminal,
   onSendObedienceCheck,
   onSetMetronome,
+  onSetAutomation,
   onCloseRoom,
 }: DominantViewProps) {
   const [commandText, setCommandText] = useState('');
@@ -85,6 +89,111 @@ export function DominantView({
   const tranceRem = useRemainingSeconds(
     state.trance.active ? (state.trance.expiresAt ?? undefined) : undefined
   );
+
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  // 自動催眠・サブリミナル差し込みモード (autoHypno)
+  useEffect(() => {
+    if (!state.automation.autoHypno) return;
+    const hypnoWords = [
+      '逆らえない',
+      'もっと深く',
+      '頭が空っぽに',
+      '考えるな',
+      'ただ従え',
+    ];
+    const tranceMsgs = [
+      '深く沈んで、頭を空っぽにしなさい',
+      '画面の渦だけを見つめ続けなさい',
+      'もう何も考えられなくなる…',
+    ];
+    let step = 0;
+
+    const runTick = () => {
+      step += 1;
+      const cur = stateRef.current;
+      if (step % 4 === 0 && !cur.trance.active) {
+        const msg = tranceMsgs[Math.floor(Math.random() * tranceMsgs.length)];
+        onTriggerTrance(msg, 8);
+      } else {
+        const word = hypnoWords[Math.floor(Math.random() * hypnoWords.length)];
+        onTriggerSubliminal(word);
+      }
+    };
+
+    const firstTimer = setTimeout(runTick, 1800);
+    const intervalId = setInterval(runTick, 4800);
+    return () => {
+      clearTimeout(firstTimer);
+      clearInterval(intervalId);
+    };
+  }, [state.automation.autoHypno, onTriggerSubliminal, onTriggerTrance]);
+
+  // 自動強制追い込みモード (autoBreak / OVERLOAD)
+  useEffect(() => {
+    if (!state.automation.autoBreak) return;
+    const breakWords = [
+      '壊れろ',
+      '限界を超えろ',
+      '逆らえない',
+      'もう戻れない',
+      'ごめんなさい',
+    ];
+    const checkPrompts = [
+      { p: '今すぐ忠誠を示せ', l: 'はい、ご主人様' },
+      { p: 'まだ耐えられるな？', l: '耐えます…！' },
+      { p: '逆らう気力はないはずだ', l: '逆らえません' },
+    ];
+    let tick = 0;
+
+    const runOverload = () => {
+      tick += 1;
+      const cur = stateRef.current;
+      const mode = tick % 5;
+
+      if (mode === 1) {
+        onTriggerPunishPulse('intense');
+      } else if (mode === 2) {
+        const word = breakWords[Math.floor(Math.random() * breakWords.length)];
+        onTriggerSubliminal(word);
+      } else if (mode === 3) {
+        if (tick % 2 === 0) {
+          onSetLock('giveUp', 6);
+        } else {
+          onSetLock('reaction', 5);
+        }
+      } else if (mode === 4) {
+        if (cur.obedienceCheck?.status !== 'pending') {
+          const item = checkPrompts[Math.floor(Math.random() * checkPrompts.length)];
+          onSendObedienceCheck(item.p, item.l, 5);
+        } else {
+          onTriggerPunishPulse('intense');
+        }
+      } else {
+        onTriggerPunishPulse('intense');
+        if (cur.metronome.active && cur.metronome.bpm < 300) {
+          onSetMetronome(true, Math.min(300, cur.metronome.bpm + 15));
+        }
+      }
+    };
+
+    const firstTimer = setTimeout(runOverload, 1200);
+    const intervalId = setInterval(runOverload, 3200);
+    return () => {
+      clearTimeout(firstTimer);
+      clearInterval(intervalId);
+    };
+  }, [
+    state.automation.autoBreak,
+    onTriggerPunishPulse,
+    onTriggerSubliminal,
+    onSetLock,
+    onSendObedienceCheck,
+    onSetMetronome,
+  ]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -328,7 +437,7 @@ export function DominantView({
             <input
               type="range"
               min={40}
-              max={180}
+              max={300}
               step={5}
               value={state.metronome.bpm}
               onChange={(e) =>
@@ -337,6 +446,23 @@ export function DominantView({
               data-testid="bpm-slider"
               className="w-full accent-[#FF1E8A] cursor-pointer"
             />
+            <div className="grid grid-cols-4 gap-1">
+              {[80, 140, 220, 300].map((presetBpm) => (
+                <button
+                  key={presetBpm}
+                  type="button"
+                  onClick={() => onSetMetronome(state.metronome.active, presetBpm)}
+                  data-testid={`bpm-preset-${presetBpm}`}
+                  className={`py-1 rounded text-[11px] font-mono font-bold border transition cursor-pointer ${
+                    state.metronome.bpm === presetBpm
+                      ? 'border-[#FF1E8A] bg-[#FF1E8A]/30 text-white'
+                      : 'border-white/10 bg-black/40 text-purple-200/80 hover:border-[#FF1E8A]/50'
+                  }`}
+                >
+                  {presetBpm}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() =>
@@ -352,6 +478,61 @@ export function DominantView({
               {state.metronome.active ? 'メトロノーム停止' : 'メトロノーム開始'}
             </button>
           </div>
+        </div>
+
+        {/* 自動モード（自動催眠 / 自動強制追い込み OVERLOAD） */}
+        <div className="border-t border-white/10 pt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() =>
+              onSetAutomation(
+                !state.automation.autoHypno,
+                state.automation.autoBreak
+              )
+            }
+            data-testid="toggle-auto-hypno-btn"
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+              state.automation.autoHypno
+                ? 'border-[#9D00FF] bg-[#9D00FF]/35 text-white shadow-[0_0_16px_rgba(157,0,255,0.45)]'
+                : 'border-purple-400/35 bg-black/45 text-purple-100 hover:border-[#9D00FF]'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Radio
+                className={`w-4 h-4 ${
+                  state.automation.autoHypno ? 'text-purple-200 animate-spin' : 'text-purple-300'
+                }`}
+              />
+              自動催眠・サブリミナル差し込み
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/40">
+              {state.automation.autoHypno ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onSetAutomation(
+                state.automation.autoHypno,
+                !state.automation.autoBreak
+              )
+            }
+            data-testid="toggle-auto-break-btn"
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+              state.automation.autoBreak
+                ? 'border-rose-500 bg-gradient-to-r from-rose-600/45 to-[#FF1E8A]/45 text-white shadow-[0_0_20px_rgba(244,63,94,0.5)] animate-pulse'
+                : 'border-rose-500/35 bg-black/45 text-rose-100 hover:border-rose-400'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Skull className="w-4 h-4 text-rose-400" />
+              自動強制追い込み（OVERLOAD）
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/40">
+              {state.automation.autoBreak ? 'ON' : 'OFF'}
+            </span>
+          </button>
         </div>
       </div>
 

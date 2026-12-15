@@ -11,6 +11,7 @@ import { DominantView } from '@/components/room/DominantView';
 import { SubmissiveView } from '@/components/room/SubmissiveView';
 import { ObedienceCheckModal } from '@/components/room/ObedienceCheckModal';
 import { ResultScreen } from '@/components/room/ResultScreen';
+import { SupabaseAlertBanner } from '@/components/room/SupabaseAlertBanner';
 import { useRoomSync } from '@/lib/sync/useRoomSync';
 import { triggerHaptic } from '@/lib/media';
 
@@ -27,6 +28,9 @@ function RoomContent() {
     myRole,
     state,
     connected,
+    syncError,
+    reportSyncError,
+    clearSyncError,
     syncMode,
     selectRole,
     startGame,
@@ -48,6 +52,7 @@ function RoomContent() {
     respondObedienceCheck,
     failObedienceCheck,
     setMetronome,
+    setAutomation,
   } = useRoomSync(roomId, {
     isHost,
     onRoomClosed: () => {
@@ -91,6 +96,8 @@ function RoomContent() {
         }
       />
 
+      <SupabaseAlertBanner error={syncError} onDismiss={clearSyncError} />
+
       {state.phase === 'waiting' && (
         <WaitingLobby
           roomId={roomId}
@@ -118,6 +125,7 @@ function RoomContent() {
           onTriggerSubliminal={triggerSubliminal}
           onSendObedienceCheck={sendObedienceCheck}
           onSetMetronome={setMetronome}
+          onSetAutomation={setAutomation}
           onCloseRoom={closeRoom}
         />
       )}
@@ -136,6 +144,7 @@ function RoomContent() {
             state={state}
             onSendReaction={sendReaction}
             onSendMedia={sendMedia}
+            onStorageError={reportSyncError}
             onGiveUp={giveUp}
           />
         </>

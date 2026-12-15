@@ -11,11 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import { uploadTempMedia } from '@/lib/media';
-import { MediaItem } from '@/types/hypno';
+import { MediaItem, SyncErrorInfo } from '@/types/hypno';
 
 interface MediaRecorderPanelProps {
   roomId: string;
   onSendMedia: (media: Omit<MediaItem, 'id' | 'createdAt'>) => void;
+  onStorageError?: (err: SyncErrorInfo) => void;
 }
 
 const MAX_AUDIO_SEC = 30;
@@ -39,6 +40,7 @@ function pickSupportedAudioMime(): string {
 export function MediaRecorderPanel({
   roomId,
   onSendMedia,
+  onStorageError,
 }: MediaRecorderPanelProps) {
   // 音声録音ステート
   const [recording, setRecording] = useState(false);
@@ -172,6 +174,18 @@ export function MediaRecorderPanel({
         'audio',
         audioMime
       );
+      if (uploaded.storageError) {
+        onStorageError?.({
+          kind: uploaded.isQuotaOrLimitError ? 'quota_exceeded' : 'storage_error',
+          title: uploaded.isQuotaOrLimitError
+            ? 'Supabase Storage 容量・制限超過'
+            : 'Supabase Storage アップロード失敗',
+          message:
+            '音声の一時保存に失敗しました（無料枠の容量/転送量上限または接続障害の可能性があります）。',
+          detail: uploaded.storageError,
+          occurredAt: Date.now(),
+        });
+      }
       onSendMedia({
         kind: 'audio',
         url: uploaded.url,
@@ -215,6 +229,18 @@ export function MediaRecorderPanel({
         'image',
         imageFile.type || 'image/jpeg'
       );
+      if (uploaded.storageError) {
+        onStorageError?.({
+          kind: uploaded.isQuotaOrLimitError ? 'quota_exceeded' : 'storage_error',
+          title: uploaded.isQuotaOrLimitError
+            ? 'Supabase Storage 容量・制限超過'
+            : 'Supabase Storage アップロード失敗',
+          message:
+            '写真の一時保存に失敗しました（無料枠の容量/転送量上限または接続障害の可能性があります）。',
+          detail: uploaded.storageError,
+          occurredAt: Date.now(),
+        });
+      }
       onSendMedia({
         kind: 'image',
         url: uploaded.url,

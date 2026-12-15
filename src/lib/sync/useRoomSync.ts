@@ -1,7 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
+import {
+  diagnoseSupabaseHealth,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from '@/lib/supabase';
 import { cleanupRoomMedia } from '@/lib/media';
 import { applySyncEvent, createInitialRoomState } from '@/lib/sync/reducer';
 import { ROULETTE_PACKS } from '@/constants/presets';
@@ -14,6 +18,7 @@ import {
   Role,
   RoomState,
   RouletteItem,
+  SyncErrorInfo,
   SyncEvent,
 } from '@/types/hypno';
 
@@ -53,9 +58,18 @@ export function useRoomSync(
     createInitialRoomState(roomId)
   );
   const [connected, setConnected] = useState(() => !isSupabaseConfigured);
+  const [syncError, setSyncError] = useState<SyncErrorInfo | null>(null);
   const [syncMode] = useState<'supabase' | 'local'>(() =>
     isSupabaseConfigured ? 'supabase' : 'local'
   );
+
+  const reportSyncError = useCallback((err: SyncErrorInfo) => {
+    setSyncError(err);
+  }, []);
+
+  const clearSyncError = useCallback(() => {
+    setSyncError(null);
+  }, []);
 
   const stateRef = useRef<RoomState>(state);
   useEffect(() => {
@@ -86,11 +100,28 @@ export function useRoomSync(
       setState((prev) => applySyncEvent(prev, event));
 
       if (syncMode === 'supabase') {
-        supabaseChannelRef.current?.send({
-          type: 'broadcast',
-          event: 'hypno_event',
-          payload: packet,
-        });
+        supabaseChannelRef.current
+          ?.send({
+            type: 'broadcast',
+            event: 'hypno_event',
+            payload: packet,
+          })
+          .then((res) => {
+            if (res === 'rate limited') {
+              setSyncError({
+                kind: 'rate_limit',
+                title: 'Supabase メッセージレート制限',
+                message:
+                  '短時間の送信上限に達したため同期が遅延しています。少し間隔を空けて操作してください。',
+                occurredAt: Date.now(),
+              });
+            } else if (res === 'error' || res === 'timed out') {
+              diagnoseSupabaseHealth(`Broadcast send ${res}`).then(setSyncError);
+            }
+          })
+          .catch(() => {
+            diagnoseSupabaseHealth('Broadcast send exception').then(setSyncError);
+          });
       } else {
         // BroadcastChannel（同一ブラウザ別タブ即時同期）
         try {
@@ -253,12 +284,19 @@ export function useRoomSync(
             peers: activePeers,
           }));
         })
-        .subscribe(async (status) => {
+        .subscribe(async (status, err) => {
           if (status === 'SUBSCRIBED') {
             setConnected(true);
+            setSyncError(null);
             await channel.track(selfPeer);
             sendPacket({ type: 'PEER_JOIN', peer: selfPeer });
             sendPacket({ type: 'REQUEST_STATE', fromPeerId: peerId });
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            setConnected(false);
+            const diagnosed = await diagnoseSupabaseHealth(err?.message || status);
+            setSyncError(diagnosed);
+          } else if (status === 'CLOSED') {
+            setConnected(false);
           }
         });
 
@@ -573,6 +611,13 @@ export function useRoomSync(
     [sendPacket]
   );
 
+  const setAutomation = useCallback(
+    (autoHypno: boolean, autoBreak: boolean) => {
+      sendPacket({ type: 'SET_AUTOMATION', autoHypno, autoBreak });
+    },
+    [sendPacket]
+  );
+
   const myRole: Role | null =
     state.roles.S === peerId ? 'S' : state.roles.M === peerId ? 'M' : null;
 
@@ -581,6 +626,9 @@ export function useRoomSync(
     myRole,
     state,
     connected,
+    syncError,
+    reportSyncError,
+    clearSyncError,
     syncMode,
     selectRole,
     startGame,
@@ -602,5 +650,6 @@ export function useRoomSync(
     respondObedienceCheck,
     failObedienceCheck,
     setMetronome,
+    setAutomation,
   };
 }

@@ -25,6 +25,10 @@ npm run build
 npx playwright test
 ```
 
+## ドキュメント
+- [要件定義書 (SPEC.md)](./SPEC.md)
+- [機能・ルーレット・指示一覧 (docs/FEATURES_AND_COMMANDS.md)](./docs/FEATURES_AND_COMMANDS.md)
+
 ## Supabase 環境変数（本番運用時）
 `.env.local` 等に以下を設定してください（未設定時はローカル同期モードで動作します）：
 

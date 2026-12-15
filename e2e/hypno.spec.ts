@@ -133,12 +133,30 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
         '【命令不履行】制限時間切れ'
       );
 
-      // BPMメトロノーム同期
+      // BPMメトロノーム同期（80 → 300 BPM シームレス変更）
       await hostPage.getByTestId('toggle-metronome-btn').click();
       await expect(guestPage.getByTestId('submissive-metronome-bar')).toBeVisible();
       await expect(guestPage.getByTestId('submissive-bpm-value')).toHaveText('80 BPM');
+      await hostPage.getByTestId('bpm-preset-300').click();
+      await expect(guestPage.getByTestId('submissive-bpm-value')).toHaveText('300 BPM');
       await hostPage.getByTestId('toggle-metronome-btn').click();
       await expect(guestPage.getByTestId('submissive-metronome-bar')).toBeHidden();
+
+      // 4-e. 自動催眠モード & 自動強制追い込みモード (OVERLOAD)
+      await hostPage.getByTestId('toggle-auto-hypno-btn').click();
+      await expect(guestPage.getByTestId('auto-hypno-badge')).toBeVisible();
+      await expect(guestPage.getByTestId('subliminal-overlay')).toBeVisible({
+        timeout: 4000,
+      });
+      await hostPage.getByTestId('toggle-auto-hypno-btn').click();
+      await expect(guestPage.getByTestId('auto-hypno-badge')).toBeHidden();
+
+      await hostPage.getByTestId('toggle-auto-break-btn').click();
+      await expect(guestPage.getByTestId('auto-break-badge')).toBeVisible();
+      await guestPage.screenshot({ path: 'test-evidence/screenshots/09-overload-mode.png' });
+      await hostPage.waitForTimeout(1600);
+      await hostPage.getByTestId('toggle-auto-break-btn').click();
+      await expect(guestPage.getByTestId('auto-break-badge')).toBeHidden();
 
       // ルーレット回転実行
       await hostPage.getByTestId('spin-roulette-btn').click();

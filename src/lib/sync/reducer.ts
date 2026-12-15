@@ -42,6 +42,10 @@ export function createInitialRoomState(roomId: string): RoomState {
       active: false,
       bpm: 80,
     },
+    automation: {
+      autoHypno: false,
+      autoBreak: false,
+    },
     stats: {
       startedAt: null,
       endedAt: null,
@@ -150,6 +154,10 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         metronome: {
           active: false,
           bpm: 80,
+        },
+        automation: {
+          autoHypno: false,
+          autoBreak: false,
         },
         rouletteSpin: {
           isSpinning: false,
@@ -306,6 +314,10 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         metronome: {
           active: false,
           bpm: 80,
+        },
+        automation: {
+          autoHypno: false,
+          autoBreak: false,
         },
         rouletteSpin: {
           isSpinning: false,
@@ -467,7 +479,17 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         ...state,
         metronome: {
           active: event.active,
-          bpm: Math.max(40, Math.min(180, event.bpm)),
+          bpm: Math.max(40, Math.min(300, event.bpm)),
+        },
+      };
+    }
+
+    case 'SET_AUTOMATION': {
+      return {
+        ...state,
+        automation: {
+          autoHypno: event.autoHypno,
+          autoBreak: event.autoBreak,
         },
       };
     }

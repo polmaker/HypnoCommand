@@ -19,7 +19,7 @@ import { soundEngine } from '@/lib/soundEngine';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaRecorderPanel } from '@/components/room/MediaRecorderPanel';
-import { MediaItem, ReactionPreset, RoomState } from '@/types/hypno';
+import { MediaItem, ReactionPreset, RoomState, SyncErrorInfo } from '@/types/hypno';
 
 interface SubmissiveViewProps {
   roomId: string;
@@ -31,6 +31,7 @@ interface SubmissiveViewProps {
     note?: string
   ) => void;
   onSendMedia: (media: Omit<MediaItem, 'id' | 'createdAt'>) => void;
+  onStorageError?: (err: SyncErrorInfo) => void;
   onGiveUp: () => void;
 }
 
@@ -41,6 +42,7 @@ export function SubmissiveView({
   state,
   onSendReaction,
   onSendMedia,
+  onStorageError,
   onGiveUp,
 }: SubmissiveViewProps) {
   const [note, setNote] = useState('');
@@ -116,19 +118,35 @@ export function SubmissiveView({
     }
   }, [state.lastPunishPulse]);
 
-  // メトロノーム同期クリック音
+  // メトロノーム同期クリック音（BPM変更時も音を止めないシームレススケジューラ）
   const [beatTick, setBeatTick] = useState(0);
+  const bpmRef = useRef(state.metronome.bpm);
+  useEffect(() => {
+    bpmRef.current = state.metronome.bpm;
+  }, [state.metronome.bpm]);
+
   useEffect(() => {
     if (!state.metronome.active) return;
-    const intervalMs = Math.round(60000 / Math.max(40, state.metronome.bpm));
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
     let count = 0;
-    const id = setInterval(() => {
+
+    const scheduleNext = () => {
+      if (cancelled) return;
       count += 1;
       setBeatTick(count);
       soundEngine.playMetronomeClick(count % 4 === 1);
-    }, intervalMs);
-    return () => clearInterval(id);
-  }, [state.metronome.active, state.metronome.bpm]);
+      const safeBpm = Math.max(40, Math.min(300, bpmRef.current));
+      const delay = Math.max(200, Math.round(60000 / safeBpm));
+      timerId = setTimeout(scheduleNext, delay);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [state.metronome.active]);
 
   const toggleMute = () => {
     soundEngine.unlock();
@@ -191,9 +209,34 @@ export function SubmissiveView({
           : { x: 0 }
       }
       transition={{ duration: 0.45 }}
-      className="relative z-10 w-full max-w-xl mx-auto px-4 py-4 pb-28 space-y-4"
+      className={`relative z-10 w-full max-w-xl mx-auto px-4 py-4 pb-28 space-y-4 ${
+        state.automation.autoBreak
+          ? 'ring-2 ring-inset ring-rose-500/70 shadow-[inset_0_0_40px_rgba(255,0,64,0.25)]'
+          : ''
+      }`}
       data-testid="submissive-view"
     >
+      {/* 自動モード発動インジケーター */}
+      {(state.automation.autoBreak || state.automation.autoHypno) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {state.automation.autoBreak && (
+            <span
+              data-testid="auto-break-badge"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600/30 border border-rose-400/70 text-[11px] font-black text-rose-100 animate-pulse"
+            >
+              AUTO OVERLOAD 発動中
+            </span>
+          )}
+          {state.automation.autoHypno && (
+            <span
+              data-testid="auto-hypno-badge"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#9D00FF]/30 border border-purple-400/70 text-[11px] font-black text-purple-100 animate-pulse"
+            >
+              AUTO HYPNO 発動中
+            </span>
+          )}
+        </div>
+      )}
       {/* ヘッダー */}
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -413,7 +456,11 @@ export function SubmissiveView({
       </div>
 
       {/* 音声録音・写真送信パネル */}
-      <MediaRecorderPanel roomId={roomId} onSendMedia={onSendMedia} />
+      <MediaRecorderPanel
+        roomId={roomId}
+        onSendMedia={onSendMedia}
+        onStorageError={onStorageError}
+      />
 
       {/* 画面下部固定：長押しギブアップボタン */}
       <div className="fixed bottom-0 inset-x-0 z-30 p-3 bg-gradient-to-t from-[#0A0510] via-[#0A0510]/95 to-transparent">

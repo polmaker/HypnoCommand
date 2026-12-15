@@ -44,6 +44,26 @@ export interface MetronomeState {
   bpm: number;
 }
 
+export interface AutomationState {
+  autoHypno: boolean;
+  autoBreak: boolean;
+}
+
+export type SupabaseErrorKind =
+  | 'quota_exceeded'
+  | 'project_paused'
+  | 'storage_error'
+  | 'realtime_error'
+  | 'rate_limit';
+
+export interface SyncErrorInfo {
+  kind: SupabaseErrorKind;
+  title: string;
+  message: string;
+  detail?: string;
+  occurredAt: number;
+}
+
 export interface RouletteItem {
   id: string;
   title: string;
@@ -133,6 +153,7 @@ export interface RoomState {
   obedienceCheck: ObedienceCheck | null;
   failedCheckCount: number;
   metronome: MetronomeState;
+  automation: AutomationState;
   stats: SessionStats;
   /** 演出トリガー用のタイムスタンプ/ID */
   lastFlashAt: number | null;
@@ -163,4 +184,5 @@ export type SyncEvent =
   | { type: 'SEND_OBEDIENCE_CHECK'; check: ObedienceCheck }
   | { type: 'RESPOND_OBEDIENCE_CHECK'; checkId: string; respondedAt: number }
   | { type: 'FAIL_OBEDIENCE_CHECK'; checkId: string; failedAt: number }
-  | { type: 'SET_METRONOME'; active: boolean; bpm: number };
+  | { type: 'SET_METRONOME'; active: boolean; bpm: number }
+  | { type: 'SET_AUTOMATION'; autoHypno: boolean; autoBreak: boolean };
