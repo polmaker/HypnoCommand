@@ -7,6 +7,7 @@ import { FlashOverlay } from '@/components/hypno/FlashOverlay';
 import { HypnoTranceOverlay } from '@/components/hypno/HypnoTranceOverlay';
 import { SubliminalOverlay } from '@/components/hypno/SubliminalOverlay';
 import { MindFloodOverlay } from '@/components/hypno/MindFloodOverlay';
+import { PachinkoCutinOverlay } from '@/components/hypno/PachinkoCutinOverlay';
 import { WaitingLobby } from '@/components/room/WaitingLobby';
 import { DominantView } from '@/components/room/DominantView';
 import { SubmissiveView } from '@/components/room/SubmissiveView';
@@ -74,6 +75,12 @@ function RoomContent() {
     playRemoteAudio,
     stopRemoteAudio,
     updateActivity,
+    modifyCommandTimer,
+    setTeaseMode,
+    triggerFakeApprove,
+    sabotageGiveUp,
+    triggerNagPenalty,
+    triggerCutin,
   } = useRoomSync(roomId, {
     isHost,
     onRoomClosed: () => {
@@ -176,6 +183,10 @@ function RoomContent() {
           onPlayRemoteAudio={playRemoteAudio}
           onStopRemoteAudio={stopRemoteAudio}
           onUpdateActivity={(patch) => updateActivity('S', patch)}
+          onModifyCommandTimer={modifyCommandTimer}
+          onSetTeaseMode={setTeaseMode}
+          onTriggerFakeApprove={triggerFakeApprove}
+          onSabotageGiveUp={sabotageGiveUp}
           onCloseRoom={closeRoom}
         />
       )}
@@ -191,6 +202,10 @@ function RoomContent() {
             reducedMotion={reducedMotion}
           />
           <SubliminalOverlay burst={state.lastSubliminal} />
+          <PachinkoCutinOverlay
+            cutin={state.lastCutin}
+            reducedMotion={reducedMotion}
+          />
           <ObedienceCheckModal
             check={state.obedienceCheck}
             onRespond={respondObedienceCheck}
@@ -212,6 +227,8 @@ function RoomContent() {
             onCompleteCommand={(commandId) => clearCommand(commandId, 'M')}
             onBegHoldGate={begHoldGate}
             onUpdateActivity={(patch) => updateActivity('M', patch)}
+            onTriggerNagPenalty={triggerNagPenalty}
+            onTriggerCutin={triggerCutin}
             onGiveUp={giveUp}
           />
         </>

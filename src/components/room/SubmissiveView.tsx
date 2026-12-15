@@ -28,7 +28,13 @@ import { triggerSafeVibrate, useImmersiveLock } from '@/lib/useImmersiveLock';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaRecorderPanel } from '@/components/room/MediaRecorderPanel';
-import { MediaItem, ReactionPreset, RoleActivityState, RoomState, SyncErrorInfo } from '@/types/hypno';
+import { MediaItem, PachinkoCutinKind, ReactionPreset, RoleActivityState, RoomState, SyncErrorInfo } from '@/types/hypno';
+
+const REWRITTEN_POSITIVE_LABELS: Record<string, string> = {
+  'react-limit-1': 'まだまだ全然余裕です♡',
+  'react-limit-2': 'もっと厳しくしてください♡',
+  'react-limit-3': 'もっとめちゃくちゃにして♡',
+};
 
 interface SubmissiveViewProps {
   roomId: string;
@@ -46,6 +52,8 @@ interface SubmissiveViewProps {
   onCompleteCommand?: (commandId: string) => void;
   onBegHoldGate?: () => void;
   onUpdateActivity?: (patch: Partial<Omit<RoleActivityState, 'updatedAt'>>) => void;
+  onTriggerNagPenalty?: () => void;
+  onTriggerCutin?: (kind: PachinkoCutinKind, headline: string, subline?: string) => void;
   onGiveUp: () => void;
 }
 
@@ -62,6 +70,8 @@ export function SubmissiveView({
   onCompleteCommand,
   onBegHoldGate,
   onUpdateActivity,
+  onTriggerNagPenalty,
+  onTriggerCutin,
   onGiveUp,
 }: SubmissiveViewProps) {
   const [note, setNote] = useState('');
@@ -84,40 +94,94 @@ export function SubmissiveView({
   // 長押しギブアップ用ステート
   const [holdProgress, setHoldProgress] = useState(0);
   const [isHolding, setIsHolding] = useState(false);
+  const [dodgedBtnId, setDodgedBtnId] = useState<string | null>(null);
   const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const holdStartRef = useRef<number>(0);
   const gaveUpRef = useRef(false);
+  const lastNagTriggerAtRef = useRef<number>(0);
   const noteTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteTypingActiveRef = useRef(false);
 
   const expiresAt = state.currentCommand?.expiresAt;
+  const isCommandFrozen = state.currentCommand?.pausedRemainingMs != null;
   const hasActiveLock = Boolean(
     state.locks.giveUpLockedUntil || state.locks.reactionLockedUntil
   );
   useEffect(() => {
-    if (!expiresAt && !hasActiveLock) return;
+    if (!expiresAt && !hasActiveLock && !state.tease.nagMonitor) return;
     const id = setInterval(() => {
-      setNow(Date.now());
+      const t = Date.now();
+      setNow(t);
+      if (state.tease.nagMonitor) {
+        const deadline =
+          state.tease.lastSubmissiveActionAt +
+          state.tease.nagIntervalSec * 1000;
+        if (
+          t >= deadline &&
+          lastNagTriggerAtRef.current !== state.tease.lastSubmissiveActionAt
+        ) {
+          lastNagTriggerAtRef.current = state.tease.lastSubmissiveActionAt;
+          onTriggerNagPenalty?.();
+        }
+      }
     }, 250);
     return () => clearInterval(id);
-  }, [expiresAt, hasActiveLock]);
+  }, [
+    expiresAt,
+    hasActiveLock,
+    state.tease.nagMonitor,
+    state.tease.lastSubmissiveActionAt,
+    state.tease.nagIntervalSec,
+    onTriggerNagPenalty,
+  ]);
 
-  const isCommandExpired = Boolean(expiresAt && now >= expiresAt);
+  const isCommandExpired = Boolean(
+    !isCommandFrozen && expiresAt && now >= expiresAt
+  );
   const activeCommand =
     state.currentCommand && !isCommandExpired ? state.currentCommand : null;
-  const remainingSec = activeCommand?.expiresAt
-    ? Math.max(0, Math.ceil((activeCommand.expiresAt - now) / 1000))
+  const remainingSec = activeCommand
+    ? isCommandFrozen
+      ? Math.max(1, Math.ceil((activeCommand.pausedRemainingMs ?? 0) / 1000))
+      : activeCommand.expiresAt
+        ? Math.max(0, Math.ceil((activeCommand.expiresAt - now) / 1000))
+        : null
     : null;
   const commandProgressPct =
-    activeCommand?.expiresAt && activeCommand.durationSec
-      ? Math.max(
-          0,
-          Math.min(
-            100,
-            ((activeCommand.expiresAt - now) / (activeCommand.durationSec * 1000)) * 100
+    activeCommand && activeCommand.durationSec
+      ? isCommandFrozen
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              ((activeCommand.pausedRemainingMs ?? 0) /
+                (activeCommand.durationSec * 1000)) *
+                100
+            )
           )
-        )
+        : activeCommand.expiresAt
+          ? Math.max(
+              0,
+              Math.min(
+                100,
+                ((activeCommand.expiresAt - now) /
+                  (activeCommand.durationSec * 1000)) *
+                  100
+              )
+            )
+          : null
       : null;
+  const nagRemainingSec = state.tease.nagMonitor
+    ? Math.max(
+        0,
+        Math.ceil(
+          (state.tease.lastSubmissiveActionAt +
+            state.tease.nagIntervalSec * 1000 -
+            now) /
+            1000
+        )
+      )
+    : null;
   const giveUpLockSec = state.locks.giveUpLockedUntil
     ? Math.max(0, Math.ceil((state.locks.giveUpLockedUntil - now) / 1000))
     : 0;
@@ -374,12 +438,33 @@ export function SubmissiveView({
   );
   const domActivity = state.activity.S;
 
+  // ギブアップ妨害を受けたら進行中の長押しタイマーを即時強制停止
+  useEffect(() => {
+    if (state.sabotageCount > 0 && holdTimerRef.current) {
+      clearInterval(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }, [state.sabotageCount]);
+
+  const effectiveHoldProgress = isGiveUpLocked ? 0 : holdProgress;
+  const effectiveIsHolding = isGiveUpLocked ? false : isHolding;
+
   const handleTapReaction = (preset: ReactionPreset, displayLabel: string) => {
     soundEngine.unlock();
     triggerSafeVibrate(20);
-    onSendReaction(displayLabel, preset.level, preset.gaugeDelta, note);
+    let finalLabel = displayLabel;
+    if (state.tease.forcePositive && preset.level === 'limit') {
+      finalLabel =
+        REWRITTEN_POSITIVE_LABELS[preset.id] || 'もっと厳しくしてください♡';
+      onTriggerCutin?.(
+        'rewrite',
+        '本音に変換♡',
+        `「${displayLabel}」→「${finalLabel}」`
+      );
+    }
+    onSendReaction(finalLabel, preset.level, preset.gaugeDelta, note);
     setNote('');
-    setSentFeedback(displayLabel);
+    setSentFeedback(finalLabel);
     setTimeout(() => setSentFeedback(null), 1600);
   };
 
@@ -626,6 +711,26 @@ export function SubmissiveView({
         )}
       </AnimatePresence>
 
+      {/* 無反応監視タイマーバー */}
+      {state.tease.nagMonitor && nagRemainingSec !== null && (
+        <div
+          data-testid="nag-monitor-bar"
+          className={`rounded-xl px-4 py-2 border flex items-center justify-between text-xs font-bold ${
+            nagRemainingSec <= 5
+              ? 'bg-rose-600/30 border-rose-400 text-rose-100 animate-pulse'
+              : 'bg-cyan-500/15 border-cyan-400/50 text-cyan-100'
+          }`}
+        >
+          <span className="flex items-center gap-1.5">
+            <Eye className="w-3.5 h-3.5" />
+            無反応監視中：黙っているとペナルティ！
+          </span>
+          <span className="font-mono font-black">
+            残り {nagRemainingSec}s
+          </span>
+        </div>
+      )}
+
       {/* いまやること（アクティブなタスクのみ表示・完了済みは自動削除） */}
       <section className="space-y-3" data-testid="active-tasks-section">
         <div className="flex items-center justify-between px-1">
@@ -707,24 +812,38 @@ export function SubmissiveView({
               {remainingSec !== null ? (
                 <div className="space-y-2 pt-1">
                   <div
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-black/60 border border-[#FF1E8A]/45"
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-black/60 border ${
+                      isCommandFrozen
+                        ? 'border-cyan-400 shadow-[0_0_16px_rgba(34,211,238,0.45)]'
+                        : 'border-[#FF1E8A]/45'
+                    }`}
                     data-testid="command-countdown"
                   >
                     <Clock
                       className={`w-4 h-4 ${
-                        remainingSec <= 5
-                          ? 'text-rose-400 animate-ping'
-                          : 'text-[#FF1E8A]'
+                        isCommandFrozen
+                          ? 'text-cyan-300'
+                          : remainingSec <= 5
+                            ? 'text-rose-400 animate-ping'
+                            : 'text-[#FF1E8A]'
                       }`}
                     />
-                    <span className="font-mono text-2xl font-black text-white">
-                      {remainingSec}s
+                    <span
+                      className={`font-mono text-2xl font-black ${
+                        isCommandFrozen ? 'text-cyan-200' : 'text-white'
+                      }`}
+                    >
+                      {isCommandFrozen ? `❄ ${remainingSec}s (停止中)` : `${remainingSec}s`}
                     </span>
                   </div>
                   {commandProgressPct !== null && (
                     <div className="h-1.5 w-full rounded-full bg-black/60 overflow-hidden border border-white/10">
                       <div
-                        className="h-full bg-gradient-to-r from-[#FF1E8A] to-[#9D00FF] transition-all duration-200"
+                        className={`h-full transition-all duration-200 ${
+                          isCommandFrozen
+                            ? 'bg-gradient-to-r from-cyan-400 to-sky-200'
+                            : 'bg-gradient-to-r from-[#FF1E8A] to-[#9D00FF]'
+                        }`}
                         style={{ width: `${commandProgressPct}%` }}
                       />
                     </div>
@@ -800,10 +919,20 @@ export function SubmissiveView({
 
       {/* クイック・リアクション選択肢 */}
       <div className="glass-panel rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs sm:text-sm font-bold text-pink-200 uppercase tracking-wider">
-            クイック・リアクション
-          </h2>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs sm:text-sm font-bold text-pink-200 uppercase tracking-wider">
+              クイック・リアクション
+            </h2>
+            {state.tease.forcePositive && (
+              <span
+                data-testid="force-positive-badge"
+                className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-black text-amber-200"
+              >
+                言論統制ON
+              </span>
+            )}
+          </div>
           {isReactionLocked ? (
             <span
               data-testid="reaction-lock-badge"
@@ -833,13 +962,27 @@ export function SubmissiveView({
                   ? 'border-[#FF1E8A]/45 bg-[#FF1E8A]/15 hover:bg-[#FF1E8A]/30 text-pink-100'
                   : 'border-purple-400/40 bg-purple-600/15 hover:bg-purple-600/30 text-purple-100';
 
+            const isDodgeTarget =
+              state.tease.forcePositive && preset.level === 'limit';
             return (
               <button
                 key={preset.id}
                 type="button"
                 disabled={isReactionLocked}
+                onMouseEnter={() => {
+                  if (isDodgeTarget) {
+                    setDodgedBtnId((prev) =>
+                      prev === preset.id ? null : preset.id
+                    );
+                  }
+                }}
                 onClick={() => handleTapReaction(preset, displayLabel)}
                 data-testid={`reaction-btn-${preset.id}`}
+                style={
+                  isDodgeTarget && dodgedBtnId === preset.id && !reducedMotion
+                    ? { transform: 'translate(8px, -3px)' }
+                    : undefined
+                }
                 className={`rounded-xl border px-3 py-3 text-xs sm:text-sm font-bold transition active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${toneClass}`}
               >
                 {displayLabel}
@@ -899,7 +1042,7 @@ export function SubmissiveView({
             {/* プログレスバー背景 */}
             <div
               className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#FF1E8A] to-rose-600 transition-none"
-              style={{ width: `${holdProgress}%` }}
+              style={{ width: `${effectiveHoldProgress}%` }}
             />
             <span className="relative z-10 flex items-center justify-center gap-2">
               {isGiveUpLocked ? (
@@ -910,8 +1053,8 @@ export function SubmissiveView({
               ) : (
                 <>
                   <AlertTriangle className="w-5 h-5 text-rose-300" />
-                  {isHolding
-                    ? `そのまま長押し… (${Math.round(holdProgress)}%)`
+                  {effectiveIsHolding
+                    ? `そのまま長押し… (${Math.round(effectiveHoldProgress)}%)`
                     : '我慢の限界（2秒長押しでギブアップ）'}
                 </>
               )}

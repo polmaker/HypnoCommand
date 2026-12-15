@@ -75,6 +75,14 @@ export function createInitialRoomState(roomId: string): RoomState {
         updatedAt: null,
       },
     },
+    tease: {
+      forcePositive: false,
+      nagMonitor: false,
+      nagIntervalSec: 15,
+      lastSubmissiveActionAt: Date.now(),
+    },
+    lastCutin: null,
+    sabotageCount: 0,
     stats: {
       startedAt: null,
       endedAt: null,
@@ -216,6 +224,14 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
             updatedAt: null,
           },
         },
+        tease: {
+          forcePositive: false,
+          nagMonitor: false,
+          nagIntervalSec: 15,
+          lastSubmissiveActionAt: Date.now(),
+        },
+        lastCutin: null,
+        sabotageCount: 0,
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -301,6 +317,7 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
           spinId: event.spinId,
           resultItem: event.resultItem,
         },
+        lastCutin: event.cutin ?? state.lastCutin,
         lastFlashAt: event.startedAt,
       };
     }
@@ -338,6 +355,10 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
         ...state,
         reactions: nextReactions,
         limitGauge: Math.max(0, Math.min(100, event.nextGauge)),
+        tease: {
+          ...state.tease,
+          lastSubmissiveActionAt: event.reaction.createdAt,
+        },
         stats: {
           ...state.stats,
           reactionCount: nextReactions.length,
@@ -353,6 +374,10 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
       return {
         ...state,
         mediaItems: [event.media, ...state.mediaItems],
+        tease: {
+          ...state.tease,
+          lastSubmissiveActionAt: event.media.createdAt,
+        },
       };
     }
 
@@ -437,6 +462,14 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
             updatedAt: null,
           },
         },
+        tease: {
+          forcePositive: false,
+          nagMonitor: false,
+          nagIntervalSec: 15,
+          lastSubmissiveActionAt: Date.now(),
+        },
+        lastCutin: null,
+        sabotageCount: 0,
         rouletteSpin: {
           isSpinning: false,
           targetIndex: null,
@@ -786,6 +819,137 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
             updatedAt: event.updatedAt,
           },
         },
+      };
+    }
+
+    case 'MODIFY_COMMAND_TIMER': {
+      if (!state.currentCommand) return state;
+      const cmd = state.currentCommand;
+      if (event.action === 'extend') {
+        const deltaMs = (event.deltaSec ?? 15) * 1000;
+        const baseExp =
+          cmd.pausedRemainingMs != null
+            ? undefined
+            : Math.max(event.now, cmd.expiresAt ?? event.now) + deltaMs;
+        const nextPaused =
+          cmd.pausedRemainingMs != null
+            ? cmd.pausedRemainingMs + deltaMs
+            : null;
+        return {
+          ...state,
+          currentCommand: {
+            ...cmd,
+            durationSec: (cmd.durationSec ?? 0) + (event.deltaSec ?? 15),
+            expiresAt: baseExp ?? cmd.expiresAt,
+            pausedRemainingMs: nextPaused,
+          },
+          lastCutin: event.cutin,
+          lastFlashAt: event.now,
+        };
+      }
+      // toggle_freeze
+      if (cmd.pausedRemainingMs != null) {
+        return {
+          ...state,
+          currentCommand: {
+            ...cmd,
+            expiresAt: event.now + Math.max(1000, cmd.pausedRemainingMs),
+            pausedRemainingMs: null,
+          },
+          lastCutin: event.cutin,
+          lastFlashAt: event.now,
+        };
+      }
+      const remMs = cmd.expiresAt
+        ? Math.max(1000, cmd.expiresAt - event.now)
+        : 15000;
+      return {
+        ...state,
+        currentCommand: {
+          ...cmd,
+          pausedRemainingMs: remMs,
+        },
+        lastCutin: event.cutin,
+        lastFlashAt: event.now,
+      };
+    }
+
+    case 'SET_TEASE_MODE': {
+      return {
+        ...state,
+        tease: {
+          ...state.tease,
+          forcePositive: event.forcePositive,
+          nagMonitor: event.nagMonitor,
+          lastSubmissiveActionAt: event.now,
+        },
+      };
+    }
+
+    case 'TRIGGER_FAKE_APPROVE': {
+      if (!state.holdGate.active) return state;
+      return {
+        ...state,
+        holdGate: {
+          ...state.holdGate,
+          beggedCount: 0,
+        },
+        lastCutin: event.cutin,
+        lastFlashAt: event.cutin.createdAt,
+      };
+    }
+
+    case 'SABOTAGE_GIVEUP': {
+      return {
+        ...state,
+        locks: {
+          ...state.locks,
+          giveUpLockedUntil: event.lockUntil,
+        },
+        activity: {
+          ...state.activity,
+          M: {
+            ...state.activity.M,
+            holdingGiveUp: false,
+          },
+        },
+        sabotageCount: state.sabotageCount + 1,
+        limitGauge: Math.min(98, state.limitGauge + 8),
+        lastCutin: event.cutin,
+        lastFlashAt: event.cutin.createdAt,
+      };
+    }
+
+    case 'TRIGGER_NAG_PENALTY': {
+      const r: ReactionItem = {
+        id: `nag-${event.cutin.id}`,
+        label: '【無反応ペナルティ】黙ってサボりました…',
+        level: 'limit',
+        createdAt: event.cutin.createdAt,
+      };
+      const nextReactions = [r, ...state.reactions];
+      return {
+        ...state,
+        limitGauge: Math.min(98, state.limitGauge + 8),
+        reactions: nextReactions,
+        tease: {
+          ...state.tease,
+          lastSubmissiveActionAt: event.cutin.createdAt,
+        },
+        lastCutin: event.cutin,
+        lastFlashAt: event.cutin.createdAt,
+        stats: {
+          ...state.stats,
+          reactionCount: nextReactions.length,
+          topReaction: computeTopReaction(nextReactions),
+        },
+      };
+    }
+
+    case 'TRIGGER_CUTIN': {
+      return {
+        ...state,
+        lastCutin: event.cutin,
       };
     }
 

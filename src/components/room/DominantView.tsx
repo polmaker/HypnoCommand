@@ -45,7 +45,7 @@ interface DominantViewProps {
   state: RoomState;
   onSendCommand: (text: string, durationSec?: number) => void;
   onClearCommand: (commandId: string) => void;
-  onSpinRoulette: () => void;
+  onSpinRoulette: (riggedIndex?: number | null, isEncore?: boolean) => void;
   onUpdateRouletteItems: (items: RouletteItem[]) => void;
   onLoadPack: (packId: PresetPackId) => void;
   onTriggerPunishPulse: (intensity?: 'normal' | 'intense') => void;
@@ -71,6 +71,10 @@ interface DominantViewProps {
   onPlayRemoteAudio: (url: string, label: string, loop: boolean) => void;
   onStopRemoteAudio: () => void;
   onUpdateActivity?: (patch: Partial<Omit<RoleActivityState, 'updatedAt'>>) => void;
+  onModifyCommandTimer?: (action: 'extend' | 'toggle_freeze', deltaSec?: number) => void;
+  onSetTeaseMode?: (forcePositive: boolean, nagMonitor: boolean) => void;
+  onTriggerFakeApprove?: () => void;
+  onSabotageGiveUp?: () => void;
   onCloseRoom: () => void;
 }
 
@@ -116,6 +120,10 @@ export function DominantView({
   onPlayRemoteAudio,
   onStopRemoteAudio,
   onUpdateActivity,
+  onModifyCommandTimer,
+  onSetTeaseMode,
+  onTriggerFakeApprove,
+  onSabotageGiveUp,
   onCloseRoom,
 }: DominantViewProps) {
   const [commandText, setCommandText] = useState('');
@@ -144,9 +152,18 @@ export function DominantView({
   const domRecordSecRef = useRef(0);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingActiveRef = useRef(false);
-  const remainingSec = useRemainingSeconds(state.currentCommand?.expiresAt);
+  const remainingSec = useRemainingSeconds(
+    state.currentCommand?.pausedRemainingMs != null
+      ? undefined
+      : state.currentCommand?.expiresAt
+  );
+  const isCommandFrozen = state.currentCommand?.pausedRemainingMs != null;
+  const displayRemainingSec = isCommandFrozen
+    ? Math.ceil((state.currentCommand?.pausedRemainingMs ?? 0) / 1000)
+    : remainingSec;
   const hasActiveCommand = Boolean(
-    state.currentCommand && (remainingSec === null || remainingSec > 0)
+    state.currentCommand &&
+      (isCommandFrozen || remainingSec === null || remainingSec > 0)
   );
   const giveUpLockRem = useRemainingSeconds(state.locks.giveUpLockedUntil ?? undefined);
   const reactionLockRem = useRemainingSeconds(state.locks.reactionLockedUntil ?? undefined);
@@ -584,12 +601,23 @@ export function DominantView({
         {/* M側のリアルタイム行動・危険シグナル */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {subActivity.holdingGiveUp && (
-            <span
-              data-testid="m-holding-giveup-alert"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600/40 border border-rose-400 text-rose-100 font-black animate-pulse"
-            >
-              ⚠ ギブアップ長押し中！
-            </span>
+            <div className="inline-flex items-center gap-2">
+              <span
+                data-testid="m-holding-giveup-alert"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600/40 border border-rose-400 text-rose-100 font-black animate-pulse"
+              >
+                ⚠ ギブアップ長押し中！
+              </span>
+              {onSabotageGiveUp && (
+                <button
+                  type="button"
+                  onClick={onSabotageGiveUp}
+                  className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-rose-500 text-black font-black text-xs cursor-pointer hover:brightness-110"
+                >
+                  💥 今すぐ妨害！
+                </button>
+              )}
+            </div>
           )}
           {subActivity.recording && (
             <span
@@ -1074,14 +1102,26 @@ export function DominantView({
               </p>
             </div>
             {state.holdGate.active ? (
-              <button
-                type="button"
-                onClick={onApproveHoldGate}
-                data-testid="approve-hold-gate-btn"
-                className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black shrink-0 cursor-pointer"
-              >
-                よし、許可する
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onTriggerFakeApprove && (
+                  <button
+                    type="button"
+                    onClick={onTriggerFakeApprove}
+                    data-testid="fake-approve-btn"
+                    className="px-2.5 py-2 rounded-lg bg-gradient-to-r from-amber-400 to-rose-500 hover:brightness-110 text-black text-xs font-black cursor-pointer"
+                  >
+                    フェイク許可
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onApproveHoldGate}
+                  data-testid="approve-hold-gate-btn"
+                  className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black cursor-pointer"
+                >
+                  よし、許可する
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -1147,7 +1187,68 @@ export function DominantView({
           </div>
         </div>
 
-        {/* 鐘の音 & カスタム音声サウンドボード */}
+          {/* パチンコ脳汁・意地悪ギミックパネル */}
+          <div className="border-t border-white/10 pt-2.5 space-y-2">
+            <p className="text-[11px] font-black tracking-wider text-amber-200 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              パチンコ脳汁・意地悪ギミック
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onSetTeaseMode?.(
+                    !state.tease.forcePositive,
+                    state.tease.nagMonitor
+                  )
+                }
+                data-testid="toggle-force-positive-btn"
+                className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+                  state.tease.forcePositive
+                    ? 'border-amber-300 bg-gradient-to-r from-[#FF1E8A]/45 to-amber-500/35 text-white shadow-[0_0_16px_rgba(250,204,21,0.45)]'
+                    : 'border-purple-400/35 bg-black/45 text-purple-100 hover:border-amber-300/60'
+                }`}
+              >
+                <span>強制ドM変換（言論統制）</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/50">
+                  {state.tease.forcePositive ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onSetTeaseMode?.(
+                    state.tease.forcePositive,
+                    !state.tease.nagMonitor
+                  )
+                }
+                data-testid="toggle-nag-monitor-btn"
+                className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+                  state.tease.nagMonitor
+                    ? 'border-cyan-300 bg-cyan-500/25 text-white shadow-[0_0_16px_rgba(34,211,238,0.4)]'
+                    : 'border-purple-400/35 bg-black/45 text-purple-100 hover:border-cyan-300/60'
+                }`}
+              >
+                <span>無反応監視（15秒で罰）</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/50">
+                  {state.tease.nagMonitor ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSabotageGiveUp?.()}
+                data-testid="sabotage-giveup-btn"
+                className="px-3 py-2 rounded-xl border border-rose-400/60 bg-gradient-to-r from-rose-600/35 to-amber-500/25 hover:brightness-110 text-xs font-black text-white flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-300" />
+                ギブアップ妨害＆10秒封印
+              </button>
+            </div>
+          </div>
+
+          {/* 鐘の音 & カスタム音声サウンドボード */}
         <div className="border-t border-white/10 pt-2.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1360,16 +1461,44 @@ export function DominantView({
           {hasActiveCommand && state.currentCommand && (
             <span
               data-testid="dominant-active-command"
-              className="text-xs text-purple-300/80 flex items-center gap-1.5"
+              className="text-xs text-purple-300/80 flex flex-wrap items-center gap-1.5"
             >
               現在発動中:{' '}
-              <strong className="text-white max-w-[140px] sm:max-w-[240px] truncate inline-block align-bottom">
+              <strong className="text-white max-w-[140px] sm:max-w-[200px] truncate inline-block align-bottom">
                 {state.currentCommand.text}
               </strong>
-              {remainingSec !== null && (
-                <span className="font-mono text-[#FF4DA6]">
-                  ({remainingSec}s)
+              {displayRemainingSec !== null && (
+                <span
+                  className={`font-mono font-bold ${
+                    isCommandFrozen ? 'text-cyan-300' : 'text-[#FF4DA6]'
+                  }`}
+                >
+                  ({isCommandFrozen ? `凍結 ${displayRemainingSec}s` : `${displayRemainingSec}s`})
                 </span>
+              )}
+              {onModifyCommandTimer && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onModifyCommandTimer('extend', 15)}
+                    data-testid="extend-command-btn"
+                    className="px-2 py-0.5 rounded bg-gradient-to-r from-amber-400/85 to-[#FF1E8A]/85 hover:brightness-110 text-[10px] font-black text-black cursor-pointer"
+                  >
+                    +15s延長
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onModifyCommandTimer('toggle_freeze')}
+                    data-testid="freeze-command-btn"
+                    className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${
+                      isCommandFrozen
+                        ? 'bg-cyan-400 text-black'
+                        : 'bg-cyan-500/25 border border-cyan-400/50 text-cyan-100 hover:bg-cyan-500/40'
+                    }`}
+                  >
+                    {isCommandFrozen ? '凍結解除' : '時間停止'}
+                  </button>
+                </>
               )}
               <button
                 type="button"

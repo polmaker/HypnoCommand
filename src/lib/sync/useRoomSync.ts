@@ -12,6 +12,8 @@ import { ROULETTE_PACKS } from '@/constants/presets';
 import {
   CommandItem,
   MediaItem,
+  PachinkoCutinEvent,
+  PachinkoCutinKind,
   PeerInfo,
   PresetPackId,
   ReactionItem,
@@ -424,45 +426,64 @@ export function useRoomSync(
     [sendPacket]
   );
 
-  const spinRoulette = useCallback(() => {
-    const items = stateRef.current.rouletteItems;
-    if (items.length === 0 || stateRef.current.rouletteSpin.isSpinning) return;
+  const spinRoulette = useCallback(
+    (riggedIndex?: number | null, isEncore = false) => {
+      const items = stateRef.current.rouletteItems;
+      if (items.length === 0 || stateRef.current.rouletteSpin.isSpinning) return;
 
-    const targetIndex = Math.floor(Math.random() * items.length);
-    const resultItem = items[targetIndex];
-    const spinId = generateId('spin');
-    const startedAt = Date.now();
+      const targetIndex =
+        typeof riggedIndex === 'number' &&
+        riggedIndex >= 0 &&
+        riggedIndex < items.length
+          ? riggedIndex
+          : Math.floor(Math.random() * items.length);
+      const resultItem = items[targetIndex];
+      const spinId = generateId('spin');
+      const startedAt = Date.now();
+      const cutin: PachinkoCutinEvent | undefined = isEncore
+        ? {
+            id: generateId('cutin'),
+            kind: 'encore_roulette',
+            headline: '擬似連!! 激アツ再回転!!',
+            subline: '今のなし♡ まだまだ逃がさないよ',
+            createdAt: startedAt,
+          }
+        : undefined;
 
-    sendPacket({
-      type: 'SPIN_ROULETTE',
-      spinId,
-      targetIndex,
-      startedAt,
-      resultItem,
-    });
+      sendPacket({
+        type: 'SPIN_ROULETTE',
+        spinId,
+        targetIndex,
+        startedAt,
+        resultItem,
+        isEncore,
+        cutin,
+      });
 
-    // ルーレットアニメーション完了時間（3.6秒後）に結果を指示として確定させる
-    setTimeout(() => {
-      if (
-        stateRef.current.rouletteSpin.spinId === spinId &&
-        stateRef.current.phase === 'playing'
-      ) {
-        const now = Date.now();
-        const command: CommandItem = {
-          id: generateId('cmd'),
-          text: resultItem.title,
-          description: resultItem.description,
-          source: 'roulette',
-          durationSec: resultItem.durationSec,
-          createdAt: now,
-          expiresAt: resultItem.durationSec
-            ? now + resultItem.durationSec * 1000
-            : undefined,
-        };
-        sendPacket({ type: 'FINISH_ROULETTE', spinId, command });
-      }
-    }, 3600);
-  }, [sendPacket]);
+      // ルーレットアニメーション完了時間（3.6秒後）に結果を指示として確定させる
+      setTimeout(() => {
+        if (
+          stateRef.current.rouletteSpin.spinId === spinId &&
+          stateRef.current.phase === 'playing'
+        ) {
+          const now = Date.now();
+          const command: CommandItem = {
+            id: generateId('cmd'),
+            text: resultItem.title,
+            description: resultItem.description,
+            source: 'roulette',
+            durationSec: resultItem.durationSec,
+            createdAt: now,
+            expiresAt: resultItem.durationSec
+              ? now + resultItem.durationSec * 1000
+              : undefined,
+          };
+          sendPacket({ type: 'FINISH_ROULETTE', spinId, command });
+        }
+      }, 3600);
+    },
+    [sendPacket]
+  );
 
   const sendReaction = useCallback(
     (label: string, level: ReactionItem['level'], gaugeDelta: number, note?: string) => {
@@ -777,6 +798,117 @@ export function useRoomSync(
     [sendPacket]
   );
 
+  const modifyCommandTimer = useCallback(
+    (action: 'extend' | 'toggle_freeze', deltaSec = 15) => {
+      const now = Date.now();
+      const isCurrentlyPaused =
+        stateRef.current.currentCommand?.pausedRemainingMs != null;
+      const cutin: PachinkoCutinEvent =
+        action === 'extend'
+          ? {
+              id: generateId('cutin'),
+              kind: 'extend',
+              headline: `延長確定 +${deltaSec}秒!!`,
+              subline: 'キュイーン♡ まだ終わらせないよ',
+              createdAt: now,
+            }
+          : isCurrentlyPaused
+            ? {
+                id: generateId('cutin'),
+                kind: 'unfreeze',
+                headline: '時間再開!!',
+                subline: 'さあ、続きを耐えなさい♡',
+                createdAt: now,
+              }
+            : {
+                id: generateId('cutin'),
+                kind: 'freeze',
+                headline: 'TIME FREEZE!!',
+                subline: 'ご主人様が許すまで時間は止まったまま♡',
+                createdAt: now,
+              };
+      sendPacket({
+        type: 'MODIFY_COMMAND_TIMER',
+        action,
+        deltaSec,
+        now,
+        cutin,
+      });
+    },
+    [sendPacket]
+  );
+
+  const setTeaseMode = useCallback(
+    (forcePositive: boolean, nagMonitor: boolean) => {
+      sendPacket({
+        type: 'SET_TEASE_MODE',
+        forcePositive,
+        nagMonitor,
+        now: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
+  const triggerFakeApprove = useCallback(() => {
+    const now = Date.now();
+    sendPacket({
+      type: 'TRIGGER_FAKE_APPROVE',
+      cutin: {
+        id: generateId('cutin'),
+        kind: 'fake_approve',
+        headline: 'やっぱりダメ♡ やり直し!!',
+        subline: 'おねだり回数リセット！もっと必死に乞いなさい',
+        createdAt: now,
+      },
+    });
+  }, [sendPacket]);
+
+  const sabotageGiveUp = useCallback(() => {
+    const now = Date.now();
+    sendPacket({
+      type: 'SABOTAGE_GIVEUP',
+      lockUntil: now + 10000,
+      cutin: {
+        id: generateId('cutin'),
+        kind: 'sabotage_giveup',
+        headline: 'ギブアップ阻止!!',
+        subline: '逃げようとしても無駄♡ 10秒封印！',
+        createdAt: now,
+      },
+    });
+  }, [sendPacket]);
+
+  const triggerNagPenalty = useCallback(() => {
+    const now = Date.now();
+    sendPacket({
+      type: 'TRIGGER_NAG_PENALTY',
+      cutin: {
+        id: generateId('cutin'),
+        kind: 'nag_penalty',
+        headline: '黙ってるな♡ サボり罰!!',
+        subline: '無反応ペナルティ 限界ゲージUP!!',
+        createdAt: now,
+      },
+    });
+  }, [sendPacket]);
+
+  const triggerCutin = useCallback(
+    (kind: PachinkoCutinKind, headline: string, subline?: string) => {
+      sendPacket({
+        type: 'TRIGGER_CUTIN',
+        cutin: {
+          id: generateId('cutin'),
+          kind,
+          headline,
+          subline,
+          createdAt: Date.now(),
+        },
+      });
+    },
+    [sendPacket]
+  );
+
   const myRole: Role | null =
     state.roles.S === peerId ? 'S' : state.roles.M === peerId ? 'M' : null;
 
@@ -825,5 +957,11 @@ export function useRoomSync(
     playRemoteAudio,
     stopRemoteAudio,
     updateActivity,
+    modifyCommandTimer,
+    setTeaseMode,
+    triggerFakeApprove,
+    sabotageGiveUp,
+    triggerNagPenalty,
+    triggerCutin,
   };
 }

@@ -106,6 +106,31 @@ export interface RoleActivityState {
   updatedAt: number | null;
 }
 
+export type PachinkoCutinKind =
+  | 'extend'
+  | 'freeze'
+  | 'unfreeze'
+  | 'rewrite'
+  | 'fake_approve'
+  | 'encore_roulette'
+  | 'sabotage_giveup'
+  | 'nag_penalty';
+
+export interface PachinkoCutinEvent {
+  id: string;
+  kind: PachinkoCutinKind;
+  headline: string;
+  subline?: string;
+  createdAt: number;
+}
+
+export interface TeaseModeState {
+  forcePositive: boolean;
+  nagMonitor: boolean;
+  nagIntervalSec: number;
+  lastSubmissiveActionAt: number;
+}
+
 export type SupabaseErrorKind =
   | 'quota_exceeded'
   | 'project_paused'
@@ -144,6 +169,7 @@ export interface CommandItem {
   durationSec?: number;
   createdAt: number;
   expiresAt?: number;
+  pausedRemainingMs?: number | null;
 }
 
 export interface ReactionPreset {
@@ -222,6 +248,9 @@ export interface RoomState {
     S: RoleActivityState;
     M: RoleActivityState;
   };
+  tease: TeaseModeState;
+  lastCutin: PachinkoCutinEvent | null;
+  sabotageCount: number;
   stats: SessionStats;
   /** 演出トリガー用のタイムスタンプ/ID */
   lastFlashAt: number | null;
@@ -242,7 +271,15 @@ export type SyncEvent =
       clearedAt: number;
     }
   | { type: 'UPDATE_ROULETTE_ITEMS'; items: RouletteItem[] }
-  | { type: 'SPIN_ROULETTE'; spinId: string; targetIndex: number; startedAt: number; resultItem: RouletteItem }
+  | {
+      type: 'SPIN_ROULETTE';
+      spinId: string;
+      targetIndex: number;
+      startedAt: number;
+      resultItem: RouletteItem;
+      isEncore?: boolean;
+      cutin?: PachinkoCutinEvent;
+    }
   | { type: 'FINISH_ROULETTE'; spinId: string; command: CommandItem }
   | { type: 'SEND_REACTION'; reaction: ReactionItem; nextGauge: number }
   | { type: 'SEND_MEDIA'; media: MediaItem }
@@ -277,4 +314,34 @@ export type SyncEvent =
       role: Role;
       patch: Partial<Omit<RoleActivityState, 'updatedAt'>>;
       updatedAt: number;
+    }
+  | {
+      type: 'MODIFY_COMMAND_TIMER';
+      action: 'extend' | 'toggle_freeze';
+      deltaSec?: number;
+      now: number;
+      cutin: PachinkoCutinEvent;
+    }
+  | {
+      type: 'SET_TEASE_MODE';
+      forcePositive: boolean;
+      nagMonitor: boolean;
+      now: number;
+    }
+  | {
+      type: 'TRIGGER_FAKE_APPROVE';
+      cutin: PachinkoCutinEvent;
+    }
+  | {
+      type: 'SABOTAGE_GIVEUP';
+      lockUntil: number;
+      cutin: PachinkoCutinEvent;
+    }
+  | {
+      type: 'TRIGGER_NAG_PENALTY';
+      cutin: PachinkoCutinEvent;
+    }
+  | {
+      type: 'TRIGGER_CUTIN';
+      cutin: PachinkoCutinEvent;
     };

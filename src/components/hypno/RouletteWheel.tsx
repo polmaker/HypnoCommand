@@ -11,7 +11,7 @@ interface RouletteWheelProps {
   spinState: RouletteSpinState;
   editable?: boolean;
   activePack?: PresetPackId;
-  onSpin?: () => void;
+  onSpin?: (riggedIndex?: number | null, isEncore?: boolean) => void;
   onUpdateItems?: (items: RouletteItem[]) => void;
   onLoadPack?: (packId: PresetPackId) => void;
 }
@@ -63,6 +63,7 @@ export function RouletteWheel({
   onLoadPack,
 }: RouletteWheelProps) {
   const [rotation, setRotation] = useState(0);
+  const [riggedIndex, setRiggedIndex] = useState<number>(-1);
   const lastSpinIdRef = useRef<string | null>(null);
   const [editingOpen, setEditingOpen] = useState(false);
 
@@ -241,18 +242,77 @@ export function RouletteWheel({
       </div>
 
       {editable && (
-        <button
-          type="button"
-          onClick={onSpin}
-          disabled={spinState.isSpinning || items.length < 2}
-          data-testid="spin-roulette-btn"
-          className="w-full py-3 rounded-xl font-bold text-sm sm:text-base text-white bg-gradient-to-r from-[#FF1E8A] via-[#E0115F] to-[#9D00FF] hover:brightness-110 active:scale-[0.98] disabled:opacity-50 transition flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(255,30,138,0.45)] cursor-pointer"
-        >
-          <RotateCw
-            className={`w-5 h-5 ${spinState.isSpinning ? 'animate-spin' : ''}`}
-          />
-          {spinState.isSpinning ? '回転中…' : 'ルーレットを回す'}
-        </button>
+        <div className="w-full space-y-2">
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="roulette-rigged-select"
+              className="text-[11px] font-bold text-amber-200/90 shrink-0"
+            >
+              イカサマ確定:
+            </label>
+            <select
+              id="roulette-rigged-select"
+              value={riggedIndex < items.length ? riggedIndex : -1}
+              onChange={(e) => setRiggedIndex(Number(e.target.value))}
+              data-testid="roulette-rigged-select"
+              className="flex-1 rounded-lg bg-black/60 border border-amber-400/35 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#FF1E8A]"
+            >
+              <option value={-1} className="bg-[#140A1F]">
+                ランダム（通常抽選）
+              </option>
+              {items.map((item, idx) => (
+                <option key={item.id} value={idx} className="bg-[#140A1F]">
+                  ★ {item.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onSpin?.(
+                  riggedIndex >= 0 && riggedIndex < items.length
+                    ? riggedIndex
+                    : null,
+                  false
+                )
+              }
+              disabled={spinState.isSpinning || items.length < 2}
+              data-testid="spin-roulette-btn"
+              className="flex-1 py-3 rounded-xl font-bold text-sm sm:text-base text-white bg-gradient-to-r from-[#FF1E8A] via-[#E0115F] to-[#9D00FF] hover:brightness-110 active:scale-[0.98] disabled:opacity-50 transition flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(255,30,138,0.45)] cursor-pointer"
+            >
+              <RotateCw
+                className={`w-5 h-5 ${spinState.isSpinning ? 'animate-spin' : ''}`}
+              />
+              {spinState.isSpinning
+                ? '回転中…'
+                : riggedIndex >= 0 && riggedIndex < items.length
+                  ? 'イカサマ確定回転'
+                  : 'ルーレットを回す'}
+            </button>
+
+            {!spinState.isSpinning && spinState.resultItem && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSpin?.(
+                    riggedIndex >= 0 && riggedIndex < items.length
+                      ? riggedIndex
+                      : null,
+                    true
+                  )
+                }
+                data-testid="encore-roulette-btn"
+                title="今の結果をなかったことにして激アツ再回転！"
+                className="px-3.5 py-3 rounded-xl font-black text-xs text-black bg-gradient-to-r from-amber-300 via-yellow-200 to-cyan-300 hover:brightness-110 active:scale-[0.98] shadow-[0_0_16px_rgba(250,204,21,0.5)] cursor-pointer shrink-0"
+              >
+                今のなし！再回転
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {/* 項目編集パネル */}

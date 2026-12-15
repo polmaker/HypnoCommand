@@ -119,6 +119,38 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       );
       await expect(guestPage.getByTestId('command-countdown')).toBeVisible();
 
+      // 3-d: 案1（タイマー裏切り延長 +15s & 時間停止 FREEZE）
+      await hostPage.getByTestId('extend-command-btn').click();
+      await expect(guestPage.getByTestId('pachinko-cutin-overlay')).toContainText(
+        '延長確定 +15秒!!'
+      );
+      await hostPage.getByTestId('freeze-command-btn').click();
+      await expect(guestPage.getByTestId('command-countdown')).toContainText(
+        '停止中'
+      );
+      await hostPage.getByTestId('freeze-command-btn').click();
+
+      // 3-e: 案2（強制ドM変換）& 案6（無反応監視）& 案5（ギブアップ妨害）
+      await hostPage.getByTestId('toggle-force-positive-btn').click();
+      await expect(guestPage.getByTestId('force-positive-badge')).toBeVisible();
+      await guestPage.getByTestId('reaction-btn-react-limit-2').click();
+      await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
+        'もっと厳しくしてください♡'
+      );
+      await hostPage.getByTestId('toggle-force-positive-btn').click();
+
+      await hostPage.getByTestId('toggle-nag-monitor-btn').click();
+      await expect(guestPage.getByTestId('nag-monitor-bar')).toBeVisible();
+      await hostPage.getByTestId('toggle-nag-monitor-btn').click();
+
+      await hostPage.getByTestId('sabotage-giveup-btn').click();
+      await expect(guestPage.getByTestId('pachinko-cutin-overlay')).toContainText(
+        'ギブアップ阻止!!'
+      );
+      await expect(guestPage.getByTestId('giveup-hold-btn')).toBeDisabled();
+      await hostPage.getByTestId('lock-giveup-btn').click();
+      await expect(guestPage.getByTestId('giveup-hold-btn')).toBeEnabled();
+
       // 4. ルーレットのパック切替・カスタム追加、回転実行と停止結果の双方同期
       await hostPage.getByTestId('toggle-roulette-editor').click();
       await expect(hostPage.getByTestId('roulette-editor-panel')).toBeVisible();
@@ -210,24 +242,32 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await hostPage.getByTestId('toggle-auto-break-btn').click();
       await expect(guestPage.getByTestId('auto-break-badge')).toBeHidden();
 
-      // ルーレット回転実行
+      // ルーレット回転実行（案4：イカサマ確定先0番＝子犬モードを指定→確定停止→激アツ再回転）
+      await hostPage.getByTestId('roulette-rigged-select').selectOption('0');
       await hostPage.getByTestId('spin-roulette-btn').click();
       // ゲスト側にも回転中の同期ルーレットが出現する
       await expect(guestPage.getByTestId('submissive-roulette-sync')).toBeVisible();
 
-      // 3.6秒後の停止結果を待つ
-      await expect(hostPage.getByTestId('roulette-result-title')).toBeVisible({
-        timeout: 8000,
-      });
-      const rouletteResult = await hostPage
-        .getByTestId('roulette-result-title')
-        .textContent();
-      expect(rouletteResult).toBeTruthy();
-
-      await expect(guestPage.getByTestId('current-command-text')).toHaveText(
-        rouletteResult!.trim(),
+      // 3.6秒後の停止結果を待つ（イカサマ指定通り「子犬モード（1分間）」で停止）
+      await expect(hostPage.getByTestId('roulette-result-title')).toHaveText(
+        '子犬モード（1分間）',
         { timeout: 8000 }
       );
+      await expect(guestPage.getByTestId('current-command-text')).toHaveText(
+        '子犬モード（1分間）',
+        { timeout: 8000 }
+      );
+
+      // 激アツ再回転（今のなし！再回転）
+      await hostPage.getByTestId('roulette-rigged-select').selectOption('-1');
+      await hostPage.getByTestId('encore-roulette-btn').click();
+      await expect(guestPage.getByTestId('pachinko-cutin-overlay')).toContainText(
+        '擬似連!! 激アツ再回転!!'
+      );
+      await expect(guestPage.getByTestId('submissive-roulette-sync')).toBeVisible();
+      await expect(hostPage.getByTestId('encore-roulette-btn')).toBeVisible({
+        timeout: 8000,
+      });
 
       // 5. される側からのクイック・リアクション送信（ペット・羞恥パック時の言語崩壊文言）＋ Mind Flood
       await hostPage.getByTestId('toggle-mind-flood-btn').click();
@@ -254,12 +294,15 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
         { timeout: 6000 }
       );
 
-      // 5-c. Phase C: おあずけ承認ゲート & 4段階自動調教エスカレーション
+      // 5-c. Phase C: おあずけ承認ゲート（案3：フェイク許可で0回リセット→本許可）& 4段階自動調教エスカレーション
       await hostPage.getByTestId('start-hold-gate-btn').click();
       await expect(guestPage.getByTestId('hold-gate-panel')).toBeVisible();
       await guestPage.getByTestId('beg-hold-gate-btn').click();
       await guestPage.getByTestId('beg-hold-gate-btn').click();
       await expect(guestPage.getByTestId('beg-hold-gate-btn')).toContainText('2回目');
+      await hostPage.getByTestId('fake-approve-btn').click();
+      await expect(guestPage.getByTestId('pachinko-cutin-overlay')).toBeVisible();
+      await expect(guestPage.getByTestId('beg-hold-gate-btn')).toContainText('0回目');
       await hostPage.getByTestId('approve-hold-gate-btn').click();
       await expect(guestPage.getByTestId('hold-gate-panel')).toBeHidden();
 
@@ -286,12 +329,12 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
 
       await guestPage.getByTestId('reaction-note-input').fill('ドキドキしてる…');
       await expect(guestPage.getByTestId('reaction-btn-react-shaken-1')).toContainText(
-        'からだ、あつい…'
+        /からだ、あつい…|くぅん…だめぇ…/
       );
       await guestPage.getByTestId('reaction-btn-react-shaken-1').click();
 
       await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
-        'からだ、あつい…'
+        /からだ、あつい…|くぅん…だめぇ…/
       );
       await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
         'ドキドキしてる…'

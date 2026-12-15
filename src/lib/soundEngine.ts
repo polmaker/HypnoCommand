@@ -486,6 +486,122 @@ class HypnoSoundEngine {
     this.noiseSource = null;
     this.noiseGain = null;
   }
+
+  /** パチンコ脳汁系SE（キュイン / 激アツリーチ / プチュン裏切り / 監視サイレン） */
+  playPachinkoSe(kind: 'kyuin' | 'reach' | 'fakeout' | 'siren'): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+
+    if (kind === 'kyuin') {
+      // パチンコ一発告知「キュイーーーーン！」（鋭い上昇スイープ＋金属ベル倍音）
+      const sweep = ctx.createOscillator();
+      const sGain = ctx.createGain();
+      sweep.type = 'sawtooth';
+      sweep.frequency.setValueAtTime(740, now);
+      sweep.frequency.exponentialRampToValueAtTime(2960, now + 0.14);
+      sweep.frequency.setValueAtTime(2637, now + 0.15);
+      sGain.gain.setValueAtTime(0.001, now);
+      sGain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+      sGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      sweep.connect(sGain);
+      sGain.connect(this.masterGain);
+      sweep.start(now);
+      sweep.stop(now + 0.58);
+
+      [1760, 2637, 3520].forEach((freq, i) => {
+        const bell = ctx.createOscillator();
+        const bGain = ctx.createGain();
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(freq, now + 0.12);
+        bGain.gain.setValueAtTime(0.0001, now + 0.12);
+        bGain.gain.linearRampToValueAtTime(0.12 / (i + 1), now + 0.14);
+        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+        bell.connect(bGain);
+        bGain.connect(this.masterGain!);
+        bell.start(now + 0.12);
+        bell.stop(now + 0.98);
+      });
+      return;
+    }
+
+    if (kind === 'reach') {
+      // 激アツ・擬似連突入音（重低音ドーン＋上昇アルペジオ）
+      const bass = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      bass.type = 'triangle';
+      bass.frequency.setValueAtTime(140, now);
+      bass.frequency.exponentialRampToValueAtTime(42, now + 0.32);
+      bGain.gain.setValueAtTime(0.28, now);
+      bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+      bass.connect(bGain);
+      bGain.connect(this.masterGain);
+      bass.start(now);
+      bass.stop(now + 0.38);
+
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, idx) => {
+        const t = now + idx * 0.07;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t);
+        osc.stop(t + 0.2);
+      });
+      return;
+    }
+
+    if (kind === 'fakeout') {
+      // プチュン暗転→突き落とし下降音＋煽り高音
+      const drop = ctx.createOscillator();
+      const dGain = ctx.createGain();
+      drop.type = 'sawtooth';
+      drop.frequency.setValueAtTime(980, now);
+      drop.frequency.exponentialRampToValueAtTime(95, now + 0.38);
+      dGain.gain.setValueAtTime(0.18, now);
+      dGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      drop.connect(dGain);
+      dGain.connect(this.masterGain);
+      drop.start(now);
+      drop.stop(now + 0.45);
+
+      [880, 622.25].forEach((freq, i) => {
+        const t = now + 0.28 + i * 0.12;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.14, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t);
+        osc.stop(t + 0.25);
+      });
+      return;
+    }
+
+    // siren: サボり監視ペナルティ・警告サイレン
+    [0, 0.14, 0.28].forEach((offset) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1180, t);
+      osc.frequency.setValueAtTime(880, t + 0.06);
+      g.gain.setValueAtTime(0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    });
+  }
 }
 
 export const soundEngine = new HypnoSoundEngine();
