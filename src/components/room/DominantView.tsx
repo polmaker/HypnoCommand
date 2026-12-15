@@ -15,7 +15,6 @@ import {
   LogOut,
   MessageSquareHeart,
   Mic,
-  Monitor,
   Music,
   Play,
   Radio,
@@ -28,8 +27,6 @@ import {
   Square,
   Trash2,
   Upload,
-  Volume2,
-  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -38,6 +35,7 @@ import { uploadTempMedia } from '@/lib/media';
 import { LimitGauge } from '@/components/hypno/LimitGauge';
 import { RouletteWheel } from '@/components/hypno/RouletteWheel';
 import { MediaReceiverCard } from '@/components/room/MediaReceiverCard';
+import { SubmissiveLiveMonitor } from '@/components/room/SubmissiveLiveMonitor';
 import { PresetPackId, RoleActivityState, RoomState, RouletteItem, SoundboardClip } from '@/types/hypno';
 
 interface DominantViewProps {
@@ -507,8 +505,6 @@ export function DominantView({
   const isSubmissiveOnline = Boolean(
     state.roles.M && state.peers.some((p) => p.peerId === state.roles.M)
   );
-  const subActivity = state.activity.M;
-  const latestReaction = state.reactions[0] ?? null;
 
   const handleSoundboardFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -567,170 +563,26 @@ export function DominantView({
       {/* 限界ゲージ */}
       <LimitGauge value={state.limitGauge} />
 
-      {/* M側ライブモニター（相手が今どうなっているかをリアルタイム表示） */}
-      <div
-        data-testid="submissive-live-monitor"
-        className={`glass-panel rounded-2xl p-3.5 space-y-2.5 border ${
-          subActivity.holdingGiveUp
-            ? 'border-rose-500 shadow-[0_0_24px_rgba(244,63,94,0.45)]'
-            : 'border-purple-400/30'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Monitor className="w-4 h-4 text-[#FF4DA6]" />
-            <span className="text-xs font-black text-pink-200">
-              M側ライブモニター
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                isSubmissiveOnline
-                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                  : 'border-rose-400/50 bg-rose-500/15 text-rose-200'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isSubmissiveOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
-                }`}
-              />
-              {isSubmissiveOnline ? '接続中' : 'オフライン'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                subActivity.muted
-                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                  : 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
-              }`}
-            >
-              {subActivity.muted ? (
-                <>
-                  <VolumeX className="w-3 h-3" />
-                  M側消音中
-                </>
-              ) : (
-                <>
-                  <Volume2 className="w-3 h-3" />
-                  M側音声ON
-                </>
-              )}
-            </span>
-            {subActivity.reducedMotion && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-cyan-400/40 bg-cyan-500/15 text-cyan-200">
-                低刺激ON
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* M側のリアルタイム行動・危険シグナル */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {subActivity.holdingGiveUp && (
-            <div className="inline-flex items-center gap-2">
-              <span
-                data-testid="m-holding-giveup-alert"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600/40 border border-rose-400 text-rose-100 font-black animate-pulse"
-              >
-                ⚠ ギブアップ長押し中！
-              </span>
-              {onSabotageGiveUp && (
-                <button
-                  type="button"
-                  onClick={onSabotageGiveUp}
-                  className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-rose-500 text-black font-black text-xs cursor-pointer hover:brightness-110"
-                >
-                  💥 今すぐ妨害！
-                </button>
-              )}
-            </div>
-          )}
-          {subActivity.recording && (
-            <span
-              data-testid="m-recording-badge"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FF1E8A]/25 border border-[#FF1E8A]/60 text-pink-100 font-bold animate-pulse"
-            >
-              <Mic className="w-3.5 h-3.5 text-[#FF4DA6]" />
-              M側が声を録音中…
-            </span>
-          )}
-          {subActivity.typing && (
-            <span
-              data-testid="m-typing-badge"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-600/25 border border-purple-400/50 text-purple-100 font-bold"
-            >
-              ⌨️ M側が一言を入力中…
-            </span>
-          )}
-          {tranceRem && tranceRem > 0 && (
-            <span className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/45 text-cyan-100 font-bold">
-              🌀 トランス中 ({tranceRem}s)
-            </span>
-          )}
-          {state.obedienceCheck?.status === 'pending' && (
-            <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-100 font-bold">
-              ⚡ 服従チェック応答待ち
-            </span>
-          )}
-          {state.repeatChallenge?.status === 'pending' && (
-            <span className="px-2.5 py-1 rounded-lg bg-purple-500/25 border border-purple-400/50 text-purple-100 font-bold">
-              ⌨️ 強制復唱を入力中
-            </span>
-          )}
-          {state.holdGate.active && (
-            <span className="px-2.5 py-1 rounded-lg bg-[#FF1E8A]/20 border border-[#FF1E8A]/50 text-pink-100 font-bold">
-              🔒 おあずけ中 (おねだり {state.holdGate.beggedCount}回)
-            </span>
-          )}
-          {state.finishCountdown.active && (
-            <span className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#FF1E8A]/30 to-amber-500/30 border border-amber-300/60 text-amber-100 font-black">
-              🌈 フィニッシュ
-              {state.finishCountdown.status === 'granted'
-                ? '許可済み！'
-                : state.finishCountdown.status === 'frozen'
-                  ? `凍結 (${finishDisplayRem ?? 0}s)`
-                  : `カウント中 (${finishDisplayRem ?? 0}s)`}
-              {state.finishCountdown.pleaCount > 0
-                ? ` / 懇願${state.finishCountdown.pleaCount}回`
-                : ''}
-            </span>
-          )}
-          {hasActiveCommand && state.currentCommand ? (
-            <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-white font-bold truncate max-w-full">
-              実行中: 「{state.currentCommand.text}」
-              {remainingSec !== null ? ` (${remainingSec}s)` : ''}
-            </span>
-          ) : (
-            !subActivity.holdingGiveUp &&
-            !subActivity.recording &&
-            !subActivity.typing &&
-            !state.holdGate.active &&
-            !(tranceRem && tranceRem > 0) && (
-              <span className="text-purple-300/70">
-                現在の状態：次の指示を待機中
-              </span>
-            )
-          )}
-        </div>
-
-        {latestReaction && (
-          <div className="rounded-lg bg-black/40 border border-white/10 px-3 py-1.5 text-[11px] text-purple-200/85 flex items-center justify-between gap-2">
-            <span className="truncate">
-              直近の反応：<strong className="text-white">{latestReaction.label}</strong>
-              {latestReaction.note ? ` 「${latestReaction.note}」` : ''}
-            </span>
-            <span className="font-mono text-[10px] text-purple-300/60 shrink-0">
-              {new Date(latestReaction.createdAt).toLocaleTimeString('ja-JP', {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              })}
-            </span>
-          </div>
-        )}
-      </div>
+      {/* M側ライブモニター（ミニ画面プレビュー＋今鳴っている音＋クイック介入） */}
+      <SubmissiveLiveMonitor
+        state={state}
+        isSubmissiveOnline={isSubmissiveOnline}
+        hasActiveCommand={hasActiveCommand}
+        isCommandFrozen={isCommandFrozen}
+        displayRemainingSec={displayRemainingSec}
+        tranceRem={tranceRem}
+        finishDisplayRem={finishDisplayRem}
+        giveUpLockRem={giveUpLockRem}
+        reactionLockRem={reactionLockRem}
+        onSabotageGiveUp={onSabotageGiveUp}
+        onEndTrance={onEndTrance}
+        onApproveHoldGate={onApproveHoldGate}
+        onTriggerFakeApprove={onTriggerFakeApprove}
+        onModifyCommandTimer={onModifyCommandTimer}
+        onClearCommand={onClearCommand}
+        onControlFinishCountdown={onControlFinishCountdown}
+        onStopRemoteAudio={onStopRemoteAudio}
+      />
 
       {/* 追い込み・調教コントロール */}
       <div className="glass-panel rounded-2xl p-3.5 space-y-2.5">

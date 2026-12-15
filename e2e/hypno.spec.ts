@@ -55,6 +55,8 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
 
       // 双方の画面がプレイ画面に遷移
       await expect(hostPage.getByTestId('dominant-view')).toBeVisible();
+      await expect(hostPage.getByTestId('m-screen-preview')).toBeVisible();
+      await expect(hostPage.getByTestId('m-audio-monitor')).toContainText('心拍音');
       await expect(guestPage.getByTestId('submissive-view')).toBeVisible();
 
       // スクロールが正常に効くことを検証（S側・M側とも縦にスクロールできること）
