@@ -218,6 +218,7 @@ export const REACTION_PRESETS: ReactionPreset[] = [
 
 export const TIMER_OPTIONS = [
   { label: 'タイマーなし', value: 0 },
+  { label: '5秒', value: 5 },
   { label: '15秒', value: 15 },
   { label: '30秒', value: 30 },
   { label: '1分', value: 60 },

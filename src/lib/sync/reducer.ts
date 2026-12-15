@@ -229,6 +229,39 @@ export function applySyncEvent(state: RoomState, event: SyncEvent): RoomState {
       };
     }
 
+    case 'CLEAR_COMMAND': {
+      if (!state.currentCommand || state.currentCommand.id !== event.commandId) {
+        return state;
+      }
+      if (event.completedBy === 'M') {
+        const doneId = `cmd-done-${event.commandId}`;
+        const alreadyReported = state.reactions.some((r) => r.id === doneId);
+        const doneReaction: ReactionItem = {
+          id: doneId,
+          label: `指示完了: 「${state.currentCommand.text}」`,
+          level: 'calm',
+          createdAt: event.clearedAt,
+        };
+        const nextReactions = alreadyReported
+          ? state.reactions
+          : [doneReaction, ...state.reactions];
+        return {
+          ...state,
+          currentCommand: null,
+          reactions: nextReactions,
+          stats: {
+            ...state.stats,
+            reactionCount: nextReactions.length,
+            topReaction: computeTopReaction(nextReactions),
+          },
+        };
+      }
+      return {
+        ...state,
+        currentCommand: null,
+      };
+    }
+
     case 'UPDATE_ROULETTE_ITEMS': {
       return {
         ...state,

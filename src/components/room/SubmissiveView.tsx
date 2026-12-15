@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   AlertTriangle,
+  CheckCircle2,
   Clock,
   Headphones,
   HeartHandshake,
@@ -40,6 +41,7 @@ interface SubmissiveViewProps {
   ) => void;
   onSendMedia: (media: Omit<MediaItem, 'id' | 'createdAt'>) => void;
   onStorageError?: (err: SyncErrorInfo) => void;
+  onCompleteCommand?: (commandId: string) => void;
   onBegHoldGate?: () => void;
   onGiveUp: () => void;
 }
@@ -54,6 +56,7 @@ export function SubmissiveView({
   onSendReaction,
   onSendMedia,
   onStorageError,
+  onCompleteCommand,
   onBegHoldGate,
   onGiveUp,
 }: SubmissiveViewProps) {
@@ -63,6 +66,7 @@ export function SubmissiveView({
   const [muted, setMuted] = useState(false);
   const [audioOutputMode, setAudioOutputMode] = useState<'headphone' | 'speaker'>('headphone');
   const [audioInterrupted, setAudioInterrupted] = useState(false);
+  const [endedAudioTriggerId, setEndedAudioTriggerId] = useState<string | null>(null);
 
   // 画面スリープ防止（Screen Wake Lock API）
   useImmersiveLock(true);
@@ -92,9 +96,22 @@ export function SubmissiveView({
     return () => clearInterval(id);
   }, [expiresAt, hasActiveLock]);
 
-  const remainingSec = expiresAt
-    ? Math.max(0, Math.ceil((expiresAt - now) / 1000))
+  const isCommandExpired = Boolean(expiresAt && now >= expiresAt);
+  const activeCommand =
+    state.currentCommand && !isCommandExpired ? state.currentCommand : null;
+  const remainingSec = activeCommand?.expiresAt
+    ? Math.max(0, Math.ceil((activeCommand.expiresAt - now) / 1000))
     : null;
+  const commandProgressPct =
+    activeCommand?.expiresAt && activeCommand.durationSec
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            ((activeCommand.expiresAt - now) / (activeCommand.durationSec * 1000)) * 100
+          )
+        )
+      : null;
   const giveUpLockSec = state.locks.giveUpLockedUntil
     ? Math.max(0, Math.ceil((state.locks.giveUpLockedUntil - now) / 1000))
     : 0;
@@ -104,6 +121,14 @@ export function SubmissiveView({
   const isGiveUpLocked = giveUpLockSec > 0;
   const isReactionLocked = reactionLockSec > 0;
   const isHighStress = state.limitGauge >= 75;
+  const activeTaskCount =
+    (activeCommand ? 1 : 0) +
+    (state.holdGate.active ? 1 : 0) +
+    (state.metronome.active ? 1 : 0);
+  const showRemoteAudio = Boolean(
+    state.remoteAudio?.active &&
+      state.remoteAudio.triggerId !== endedAudioTriggerId
+  );
 
   // 心拍音の定期再生（限界ゲージ連動）
   useEffect(() => {
@@ -223,9 +248,15 @@ export function SubmissiveView({
       remoteAudioElRef.current.pause();
     }
 
+    const triggerId = state.remoteAudio.triggerId;
     const audio = new Audio(state.remoteAudio.url);
     audio.loop = state.remoteAudio.loop;
     audio.volume = 0.9;
+    audio.onended = () => {
+      if (!audio.loop && audio.currentTime > 0.2) {
+        setEndedAudioTriggerId(triggerId);
+      }
+    };
     remoteAudioElRef.current = audio;
     if (!muted) {
       audio.play().catch(() => {
@@ -234,6 +265,7 @@ export function SubmissiveView({
     }
 
     return () => {
+      audio.onended = null;
       audio.pause();
     };
   }, [state.remoteAudio, muted]);
@@ -446,7 +478,7 @@ export function SubmissiveView({
       <LimitGauge value={state.limitGauge} compact />
 
       {/* リモート音声（カスタム音声／エコー送り返し）再生中インジケーター */}
-      {state.remoteAudio?.active && (
+      {showRemoteAudio && state.remoteAudio && (
         <div
           data-testid="remote-audio-indicator"
           className="glass-panel rounded-xl px-4 py-2.5 flex items-center justify-between border border-[#FF1E8A]/50"
@@ -469,61 +501,6 @@ export function SubmissiveView({
         </div>
       )}
 
-      {/* おあずけ承認ゲート */}
-      {state.holdGate.active && (
-        <div
-          data-testid="hold-gate-panel"
-          className="glass-panel rounded-2xl border-2 border-[#FF1E8A] p-4 text-center space-y-3 shadow-[0_0_24px_rgba(255,30,138,0.4)]"
-        >
-          <p className="text-xs font-black tracking-widest uppercase text-[#FF4DA6]">
-            HOLD GATE — おあずけ中
-          </p>
-          <p className="text-sm font-bold text-white">
-            {state.holdGate.promptText}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.unlock();
-              triggerSafeVibrate(25);
-              onBegHoldGate?.();
-            }}
-            data-testid="beg-hold-gate-btn"
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-[#FF1E8A] to-[#9D00FF] hover:brightness-110 active:scale-[0.98] text-white font-black text-sm cursor-pointer"
-          >
-            おねだりする（{state.holdGate.beggedCount}回目）
-          </button>
-        </div>
-      )}
-
-      {/* メトロノーム同期インジケーター */}
-      {state.metronome.active && (
-        <div
-          data-testid="submissive-metronome-bar"
-          className="glass-panel rounded-xl px-4 py-2.5 flex items-center justify-between border border-[#FF1E8A]/45"
-        >
-          <div className="flex items-center gap-2.5">
-            <motion.div
-              key={beatTick}
-              initial={{ scale: 1.45 }}
-              animate={{ scale: 1 }}
-              transition={{ duration: 0.18 }}
-              className="w-4 h-4 rounded-full bg-[#FF1E8A] shadow-[0_0_12px_#FF1E8A]"
-            />
-            <span className="text-xs font-bold text-pink-100 flex items-center gap-1">
-              <Activity className="w-3.5 h-3.5 text-[#FF4DA6]" />
-              このリズムに合わせて動いて
-            </span>
-          </div>
-          <span
-            className="font-mono text-sm font-black text-[#FF4DA6]"
-            data-testid="submissive-bpm-value"
-          >
-            {state.metronome.bpm} BPM
-          </span>
-        </div>
-      )}
-
       {/* ルーレット回転中は同期ホイールを大きく表示 */}
       <AnimatePresence>
         {state.rouletteSpin.isSpinning && (
@@ -542,60 +519,177 @@ export function SubmissiveView({
         )}
       </AnimatePresence>
 
-      {/* 現在の指示カード */}
-      <motion.div
-        key={state.currentCommand?.id ?? 'waiting-cmd'}
-        initial={{ opacity: 0.6, scale: 0.98 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="glass-panel neon-glow rounded-2xl p-5 text-center space-y-3"
-        data-testid="current-command-card"
-      >
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF1E8A]/15 border border-[#FF1E8A]/40 text-xs font-bold text-[#FF4DA6]">
-          <Sparkles className="w-3.5 h-3.5" />
-          {state.currentCommand?.source === 'roulette'
-            ? 'ルーレット命令'
-            : '現在の命令'}
+      {/* いまやること（アクティブなタスクのみ表示・完了済みは自動削除） */}
+      <section className="space-y-3" data-testid="active-tasks-section">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-black tracking-wider uppercase text-pink-200 flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-[#FF1E8A]" />
+            いまやること
+          </h2>
+          <span
+            className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+              activeTaskCount > 0
+                ? 'border-[#FF1E8A]/60 bg-[#FF1E8A]/20 text-pink-100'
+                : 'border-white/15 bg-black/40 text-purple-300/70'
+            }`}
+          >
+            {activeTaskCount > 0 ? `進行中 ${activeTaskCount}件` : '待機中'}
+          </span>
         </div>
 
-        {state.currentCommand ? (
-          <>
-            <p
-              className={`text-xl sm:text-2xl font-black text-white leading-snug neon-text ${
-                isHighStress ? 'glitch-text' : ''
-              }`}
-              data-testid="current-command-text"
-            >
-              {state.currentCommand.text}
+        {/* おあずけ承認ゲート */}
+        {state.holdGate.active && (
+          <div
+            data-testid="hold-gate-panel"
+            className="glass-panel rounded-2xl border-2 border-[#FF1E8A] p-4 text-center space-y-3 shadow-[0_0_24px_rgba(255,30,138,0.4)]"
+          >
+            <p className="text-xs font-black tracking-widest uppercase text-[#FF4DA6]">
+              HOLD GATE — おあずけ中
             </p>
-            {state.currentCommand.description && (
-              <p className="text-xs sm:text-sm text-purple-200/80">
-                {state.currentCommand.description}
-              </p>
-            )}
-            {remainingSec !== null && (
-              <div
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-black/60 border border-[#FF1E8A]/40 mt-1"
-                data-testid="command-countdown"
-              >
-                <Clock
-                  className={`w-4 h-4 ${
-                    remainingSec <= 5 && remainingSec > 0
-                      ? 'text-rose-400 animate-ping'
-                      : 'text-[#FF1E8A]'
-                  }`}
-                />
-                <span className="font-mono text-2xl font-black text-white">
-                  {remainingSec > 0 ? `${remainingSec}s` : '時間終了'}
-                </span>
-              </div>
-            )}
-          </>
-        ) : (
-          <p className="text-sm text-purple-300/75 py-4">
-            指示する側からの最初の命令を待っています…
-          </p>
+            <p className="text-sm font-bold text-white">
+              {state.holdGate.promptText}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                triggerSafeVibrate(25);
+                onBegHoldGate?.();
+              }}
+              data-testid="beg-hold-gate-btn"
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-[#FF1E8A] to-[#9D00FF] hover:brightness-110 active:scale-[0.98] text-white font-black text-sm cursor-pointer"
+            >
+              おねだりする（{state.holdGate.beggedCount}回目）
+            </button>
+          </div>
         )}
-      </motion.div>
+
+        {/* 実行中の指示カード（期限切れ・完了時は自動削除） */}
+        <AnimatePresence mode="wait">
+          {activeCommand ? (
+            <motion.div
+              key={activeCommand.id}
+              initial={{ opacity: 0.6, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="glass-panel neon-glow rounded-2xl border-2 border-[#FF1E8A]/65 p-5 text-center space-y-3"
+              data-testid="current-command-card"
+            >
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF1E8A]/20 border border-[#FF1E8A]/50 text-xs font-bold text-[#FF4DA6]">
+                <Sparkles className="w-3.5 h-3.5" />
+                {activeCommand.source === 'roulette'
+                  ? 'ルーレット命令（実行中）'
+                  : '現在の命令（実行中）'}
+              </div>
+
+              <p
+                className={`text-xl sm:text-2xl font-black text-white leading-snug neon-text ${
+                  isHighStress ? 'glitch-text' : ''
+                }`}
+                data-testid="current-command-text"
+              >
+                {activeCommand.text}
+              </p>
+
+              {activeCommand.description && (
+                <p className="text-xs sm:text-sm text-purple-200/85">
+                  {activeCommand.description}
+                </p>
+              )}
+
+              {remainingSec !== null ? (
+                <div className="space-y-2 pt-1">
+                  <div
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-black/60 border border-[#FF1E8A]/45"
+                    data-testid="command-countdown"
+                  >
+                    <Clock
+                      className={`w-4 h-4 ${
+                        remainingSec <= 5
+                          ? 'text-rose-400 animate-ping'
+                          : 'text-[#FF1E8A]'
+                      }`}
+                    />
+                    <span className="font-mono text-2xl font-black text-white">
+                      {remainingSec}s
+                    </span>
+                  </div>
+                  {commandProgressPct !== null && (
+                    <div className="h-1.5 w-full rounded-full bg-black/60 overflow-hidden border border-white/10">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#FF1E8A] to-[#9D00FF] transition-all duration-200"
+                        style={{ width: `${commandProgressPct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : (
+                onCompleteCommand && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.unlock();
+                        triggerSafeVibrate(20);
+                        onCompleteCommand(activeCommand.id);
+                      }}
+                      data-testid="complete-command-btn"
+                      className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/60 text-emerald-100 text-xs sm:text-sm font-black transition active:scale-[0.98] cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                      完了した（報告して消す）
+                    </button>
+                  </div>
+                )
+              )}
+            </motion.div>
+          ) : activeTaskCount === 0 && !state.rouletteSpin.isSpinning ? (
+            <motion.div
+              key="waiting-cmd"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="glass-panel rounded-2xl border border-white/10 px-4 py-5 text-center"
+              data-testid="waiting-command-card"
+            >
+              <p className="text-sm font-bold text-purple-200/80">
+                次の指示を待っています…
+              </p>
+              <p className="text-[11px] text-purple-300/60 mt-1">
+                新しい命令が届くとここに表示されます
+              </p>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
+        {/* メトロノーム同期インジケーター */}
+        {state.metronome.active && (
+          <div
+            data-testid="submissive-metronome-bar"
+            className="glass-panel rounded-xl px-4 py-2.5 flex items-center justify-between border border-[#FF1E8A]/45"
+          >
+            <div className="flex items-center gap-2.5">
+              <motion.div
+                key={beatTick}
+                initial={{ scale: 1.45 }}
+                animate={{ scale: 1 }}
+                transition={{ duration: 0.18 }}
+                className="w-4 h-4 rounded-full bg-[#FF1E8A] shadow-[0_0_12px_#FF1E8A]"
+              />
+              <span className="text-xs font-bold text-pink-100 flex items-center gap-1">
+                <Activity className="w-3.5 h-3.5 text-[#FF4DA6]" />
+                このリズムに合わせて動いて
+              </span>
+            </div>
+            <span
+              className="font-mono text-sm font-black text-[#FF4DA6]"
+              data-testid="submissive-bpm-value"
+            >
+              {state.metronome.bpm} BPM
+            </span>
+          </div>
+        )}
+      </section>
 
       {/* クイック・リアクション選択肢 */}
       <div className="glass-panel rounded-2xl p-4 space-y-3">

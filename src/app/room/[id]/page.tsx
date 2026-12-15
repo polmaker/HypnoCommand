@@ -41,6 +41,7 @@ function RoomContent() {
     selectRole,
     startGame,
     sendCommand,
+    clearCommand,
     updateRouletteItems,
     spinRoulette,
     sendReaction,
@@ -91,9 +92,23 @@ function RoomContent() {
     }
   }, [state.lastFlashAt, state.phase]);
 
+  const [now, setNow] = useState<number>(() => Date.now());
+  const commandExpiresAt = state.currentCommand?.expiresAt;
+  useEffect(() => {
+    if (!commandExpiresAt) return;
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, 500);
+    return () => clearInterval(id);
+  }, [commandExpiresAt]);
+
+  const isActiveCommand = Boolean(
+    state.currentCommand && (!commandExpiresAt || now < commandExpiresAt)
+  );
   const isFocusCommand = Boolean(
-    state.currentCommand?.text.includes('目隠し') ||
-      state.currentCommand?.text.includes('視線')
+    isActiveCommand &&
+      (state.currentCommand?.text.includes('目隠し') ||
+        state.currentCommand?.text.includes('視線'))
   );
 
   return (
@@ -137,6 +152,7 @@ function RoomContent() {
           roomId={roomId}
           state={state}
           onSendCommand={sendCommand}
+          onClearCommand={(commandId) => clearCommand(commandId, 'S')}
           onSpinRoulette={spinRoulette}
           onUpdateRouletteItems={updateRouletteItems}
           onLoadPack={loadRoulettePack}
@@ -191,6 +207,7 @@ function RoomContent() {
             onSendReaction={sendReaction}
             onSendMedia={sendMedia}
             onStorageError={reportSyncError}
+            onCompleteCommand={(commandId) => clearCommand(commandId, 'M')}
             onBegHoldGate={begHoldGate}
             onGiveUp={giveUp}
           />

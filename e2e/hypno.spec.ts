@@ -67,7 +67,46 @@ test.describe('HypnoCommand 2ブラウザ同時接続 E2Eテスト', () => {
       await hostPage.evaluate(() => window.scrollTo(0, 0));
       await hostPage.setViewportSize({ width: 1280, height: 800 });
 
-      // 3. 指示側からのテキスト指示（タイマー付き）送信と、される側へのリアルタイム反映
+      // 3. 指示側からのテキスト指示（タイマーなし完了→5秒タイマー自動消去→S側クリア→30秒指示）
+      // 3-a: タイマーなし指示はM側の「完了した」ボタンで消去でき、S側へ通知されること
+      await hostPage.getByTestId('command-input').fill('深呼吸を3回して');
+      await hostPage.getByTestId('command-timer-select').selectOption('0');
+      await hostPage.getByTestId('send-command-btn').click();
+      await expect(guestPage.getByTestId('current-command-text')).toHaveText(
+        '深呼吸を3回して'
+      );
+      await guestPage.getByTestId('complete-command-btn').click();
+      await expect(guestPage.getByTestId('current-command-card')).toBeHidden();
+      await expect(guestPage.getByTestId('waiting-command-card')).toBeVisible();
+      await expect(hostPage.getByTestId('dominant-active-command')).toBeHidden();
+      await expect(hostPage.getByTestId('reaction-timeline')).toContainText(
+        '指示完了: 「深呼吸を3回して」'
+      );
+
+      // 3-b: タイマー付き指示（5秒）は期限切れ後にM側・S側双方から自動で削除されること
+      await hostPage.getByTestId('command-input').fill('5秒だけ静止して');
+      await hostPage.getByTestId('command-timer-select').selectOption('5');
+      await hostPage.getByTestId('send-command-btn').click();
+      await expect(guestPage.getByTestId('current-command-text')).toHaveText(
+        '5秒だけ静止して'
+      );
+      await expect(guestPage.getByTestId('command-countdown')).toBeVisible();
+      await expect(guestPage.getByTestId('current-command-card')).toBeHidden({
+        timeout: 8000,
+      });
+      await expect(guestPage.getByTestId('waiting-command-card')).toBeVisible();
+      await expect(hostPage.getByTestId('dominant-active-command')).toBeHidden();
+
+      // 3-c: テキスト指示（30秒）送信とS側クリア、再送信
+      await hostPage.getByTestId('command-input').fill('すぐ消すテスト');
+      await hostPage.getByTestId('command-timer-select').selectOption('30');
+      await hostPage.getByTestId('send-command-btn').click();
+      await expect(guestPage.getByTestId('current-command-text')).toHaveText(
+        'すぐ消すテスト'
+      );
+      await hostPage.getByTestId('clear-command-btn').click();
+      await expect(guestPage.getByTestId('current-command-card')).toBeHidden();
+
       await hostPage.getByTestId('command-input').fill('そのまま30秒動かないで');
       await hostPage.getByTestId('command-timer-select').selectOption('30');
       await hostPage.getByTestId('send-command-btn').click();

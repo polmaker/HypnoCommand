@@ -404,6 +404,18 @@ export function useRoomSync(
     [sendPacket]
   );
 
+  const clearCommand = useCallback(
+    (commandId: string, completedBy?: 'M' | 'S') => {
+      sendPacket({
+        type: 'CLEAR_COMMAND',
+        commandId,
+        completedBy,
+        clearedAt: Date.now(),
+      });
+    },
+    [sendPacket]
+  );
+
   const updateRouletteItems = useCallback(
     (items: RouletteItem[]) => {
       sendPacket({ type: 'UPDATE_ROULETTE_ITEMS', items });
@@ -767,6 +779,7 @@ export function useRoomSync(
     selectRole,
     startGame,
     sendCommand,
+    clearCommand,
     updateRouletteItems,
     spinRoulette,
     sendReaction,

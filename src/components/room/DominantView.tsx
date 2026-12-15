@@ -25,6 +25,7 @@ import {
   Square,
   Trash2,
   Upload,
+  X,
   Zap,
 } from 'lucide-react';
 import { TIMER_OPTIONS } from '@/constants/presets';
@@ -38,6 +39,7 @@ interface DominantViewProps {
   roomId: string;
   state: RoomState;
   onSendCommand: (text: string, durationSec?: number) => void;
+  onClearCommand: (commandId: string) => void;
   onSpinRoulette: () => void;
   onUpdateRouletteItems: (items: RouletteItem[]) => void;
   onLoadPack: (packId: PresetPackId) => void;
@@ -85,6 +87,7 @@ export function DominantView({
   roomId,
   state,
   onSendCommand,
+  onClearCommand,
   onSpinRoulette,
   onUpdateRouletteItems,
   onLoadPack,
@@ -119,6 +122,9 @@ export function DominantView({
   const [clipLabel, setClipLabel] = useState('甘い吐息');
   const [uploadingClip, setUploadingClip] = useState(false);
   const remainingSec = useRemainingSeconds(state.currentCommand?.expiresAt);
+  const hasActiveCommand = Boolean(
+    state.currentCommand && (remainingSec === null || remainingSec > 0)
+  );
   const giveUpLockRem = useRemainingSeconds(state.locks.giveUpLockedUntil ?? undefined);
   const reactionLockRem = useRemainingSeconds(state.locks.reactionLockedUntil ?? undefined);
   const tranceRem = useRemainingSeconds(
@@ -918,17 +924,30 @@ export function DominantView({
             <Sparkles className="w-4 h-4 text-[#FF1E8A]" />
             自由テキスト指示を送る
           </label>
-          {state.currentCommand && (
-            <span className="text-xs text-purple-300/80 flex items-center gap-1">
+          {hasActiveCommand && state.currentCommand && (
+            <span
+              data-testid="dominant-active-command"
+              className="text-xs text-purple-300/80 flex items-center gap-1.5"
+            >
               現在発動中:{' '}
               <strong className="text-white max-w-[140px] sm:max-w-[240px] truncate inline-block align-bottom">
                 {state.currentCommand.text}
               </strong>
               {remainingSec !== null && (
-                <span className="font-mono text-[#FF4DA6] ml-1">
+                <span className="font-mono text-[#FF4DA6]">
                   ({remainingSec}s)
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => onClearCommand(state.currentCommand!.id)}
+                data-testid="clear-command-btn"
+                title="現在の指示をクリア"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/10 hover:bg-rose-500/30 text-[10px] font-bold text-purple-100 hover:text-white transition cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+                クリア
+              </button>
             </span>
           )}
         </div>

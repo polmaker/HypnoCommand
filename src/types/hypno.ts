@@ -222,6 +222,12 @@ export type SyncEvent =
   | { type: 'SELECT_ROLE'; peerId: string; role: Role | null }
   | { type: 'START_GAME' }
   | { type: 'SEND_COMMAND'; command: CommandItem }
+  | {
+      type: 'CLEAR_COMMAND';
+      commandId: string;
+      completedBy?: 'M' | 'S';
+      clearedAt: number;
+    }
   | { type: 'UPDATE_ROULETTE_ITEMS'; items: RouletteItem[] }
   | { type: 'SPIN_ROULETTE'; spinId: string; targetIndex: number; startedAt: number; resultItem: RouletteItem }
   | { type: 'FINISH_ROULETTE'; spinId: string; command: CommandItem }
